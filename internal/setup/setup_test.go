@@ -352,7 +352,7 @@ func TestInstallSkillsKeepsTheUsersOwn(t *testing.T) {
 			continue
 		}
 		v, err := os.ReadFile(filepath.Join(dir, name, marker))
-		if err != nil || string(v) != "1.2.3\n" {
+		if err != nil || string(v) != name+" 1.2.3\n" {
 			t.Errorf("%s: marker %q %v", name, v, err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err != nil {
@@ -364,8 +364,8 @@ func TestInstallSkillsKeepsTheUsersOwn(t *testing.T) {
 	}
 }
 
-// A skill an earlier version installed and this one no longer ships is removed; the user's own directories and
-// links are not, even with a name setup does not know.
+// A skill an earlier version installed and this one no longer ships is removed; the user's own directories, links
+// and copies (cp -R of a skill setup wrote, marker included) are not.
 func TestInstallSkillsRemovesTheOnesNoLongerShipped(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "skills")
@@ -379,10 +379,14 @@ func TestInstallSkillsRemovesTheOnesNoLongerShipped(t *testing.T) {
 		}
 	}
 	write("pg-old-name/SKILL.md", "from 0.4")
-	write("pg-old-name/"+marker, "0.4.0\n")
+	write("pg-old-name/"+marker, "pg-old-name 0.4.0\n")
 	write("my-skill/SKILL.md", "mine")
+	write("my-slow-query/SKILL.md", "my edits")
+	write("my-slow-query/"+marker, "pg-slow-query 1.2.3\n")
+	write("pg-slow-query/SKILL.md", "copied from the one setup installed")
+	write("pg-slow-query/"+marker, "my-slow-query 1.2.3\n") // copied back under a shipped name: not setup's either
 	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, marker), []byte("0.4.0\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(outside, marker), []byte("linked 0.4.0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
@@ -405,6 +409,12 @@ func TestInstallSkillsRemovesTheOnesNoLongerShipped(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "my-skill", "SKILL.md")); string(b) != "mine" {
 		t.Error("the user's skill was removed")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "my-slow-query", "SKILL.md")); string(b) != "my edits" {
+		t.Error("the user's copy of a skill was removed")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "pg-slow-query", "SKILL.md")); string(b) != "copied from the one setup installed" {
+		t.Error("a directory whose marker names another one was replaced")
 	}
 	if _, err := os.Stat(filepath.Join(outside, marker)); err != nil {
 		t.Error("the linked directory was emptied")

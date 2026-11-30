@@ -158,9 +158,20 @@ func redact(text, dsn string) string {
 	return strings.ReplaceAll(text, dsn, withPassword(u, ""))
 }
 
-// marker is the file setup puts in every skill directory it writes: setup only replaces a directory that has it,
-// never a skill of the same name that the user wrote.
+// marker is the file setup puts in every skill directory it writes, holding the name of that directory and the version.
+// setup replaces or removes only a directory whose marker names it: never a skill of the same name the user wrote,
+// nor a copy the user made under another name (cp -R copies the marker too).
 const marker = ".postgres-dba-mcp"
+
+// ownedBySetup reports whether the directory name in dir is a skill that setup wrote there.
+func ownedBySetup(dir, name string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, name, marker))
+	if err != nil {
+		return false
+	}
+	owner, _, _ := strings.Cut(strings.TrimSpace(string(b)), " ")
+	return owner == name
+}
 
 func skillNames() []string {
 	entries, err := fs.ReadDir(skills.FS, ".")
@@ -184,7 +195,7 @@ func (s *session) installSkills(c *client) error {
 	for _, name := range skillNames() {
 		dst := filepath.Join(dir, name)
 		if _, err := os.Stat(dst); err == nil {
-			if _, err := os.Stat(filepath.Join(dst, marker)); err != nil {
+			if !ownedBySetup(dir, name) {
 				kept = append(kept, name)
 				continue
 			}
@@ -198,7 +209,7 @@ func (s *session) installSkills(c *client) error {
 		installed = append(installed, name)
 	}
 	// A skill that an earlier version installed and this one no longer ships would stay forever: remove the
-	// directories that carry the marker and are not in this version. Links and unmarked directories are left alone.
+	// directories setup wrote that are not in this version. Links, copies and unmarked directories are left alone.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -208,7 +219,7 @@ func (s *session) installSkills(c *client) error {
 		if !e.IsDir() || slices.Contains(skillNames(), e.Name()) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(dir, e.Name(), marker)); err != nil {
+		if !ownedBySetup(dir, e.Name()) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
@@ -249,5 +260,5 @@ func copySkill(name, dst, version string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dst, marker), []byte(version+"\n"), 0o600)
+	return os.WriteFile(filepath.Join(dst, marker), []byte(name+" "+version+"\n"), 0o600)
 }
