@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/term"
@@ -102,20 +103,36 @@ func Run(ctx context.Context, args []string, version string, getenv func(string)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sig)
-	go func() {
-		<-sig
-		critical.Lock() // never exit between the removal of an entry and its replacement, or mid-write of a file
-		if restore != nil {
-			restore()
-		}
-		_, _ = fmt.Fprintln(stderr, "\ninterrupted")
-		os.Exit(130)
-	}()
+	go onInterrupt(sig, restore, stderr, os.Exit)
 	if err := s.run(ctx); err != nil {
 		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+// onInterrupt waits for a first signal, then exits with code 130 after turning the terminal back (restore may be
+// nil). During a critical step it waits for the step to end, so that an entry is never left removed and not yet
+// replaced, nor a file half written; a second signal stops at once, for a client command that would hang.
+func onInterrupt(sig <-chan os.Signal, restore func(), stderr io.Writer, exit func(int)) {
+	<-sig
+	if !critical.TryLock() {
+		_, _ = fmt.Fprintln(stderr, "\nfinishing the current step; press Ctrl-C again to stop now")
+	wait:
+		for !critical.TryLock() {
+			select {
+			case <-sig:
+				_, _ = fmt.Fprintln(stderr, "stopped during a step: check the entry with claude mcp list, and run setup again")
+				break wait
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	if restore != nil {
+		restore()
+	}
+	_, _ = fmt.Fprintln(stderr, "interrupted")
+	exit(130)
 }
 
 func parseArgs(args []string) (options, error) {

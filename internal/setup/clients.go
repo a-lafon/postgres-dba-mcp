@@ -197,8 +197,30 @@ func (s *session) installSkills(c *client) error {
 		}
 		installed = append(installed, name)
 	}
+	// A skill that an earlier version installed and this one no longer ships would stay forever: remove the
+	// directories that carry the marker and are not in this version. Links and unmarked directories are left alone.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var removed []string
+	for _, e := range entries {
+		if !e.IsDir() || slices.Contains(skillNames(), e.Name()) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, e.Name(), marker)); err != nil {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+		removed = append(removed, e.Name())
+	}
 	if len(installed) > 0 {
 		s.say("✓", "%s: skills %s in %s", c.label, strings.Join(installed, ", "), displayPath(dir))
+	}
+	if len(removed) > 0 {
+		s.say("✓", "%s: removed %s, which this version no longer ships", c.label, strings.Join(removed, ", "))
 	}
 	if len(kept) > 0 {
 		s.say("!", "%s: kept your own %s in %s: setup did not write it", c.label, strings.Join(kept, ", "), displayPath(dir))

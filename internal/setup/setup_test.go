@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgpassfile"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -363,6 +364,56 @@ func TestInstallSkillsKeepsTheUsersOwn(t *testing.T) {
 	}
 }
 
+// A skill an earlier version installed and this one no longer ships is removed; the user's own directories and
+// links are not, even with a name setup does not know.
+func TestInstallSkillsRemovesTheOnesNoLongerShipped(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "skills")
+	write := func(rel, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pg-old-name/SKILL.md", "from 0.4")
+	write("pg-old-name/"+marker, "0.4.0\n")
+	write("my-skill/SKILL.md", "mine")
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, marker), []byte("0.4.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(outside, filepath.Join(dir, "linked")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	s := &session{version: "1.2.3", out: &out, getenv: func(k string) string {
+		if k == "CODEX_HOME" {
+			return home
+		}
+		return ""
+	}}
+	if err := s.installSkills(findClient("codex")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pg-old-name")); err == nil {
+		t.Error("pg-old-name was kept")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "my-skill", "SKILL.md")); string(b) != "mine" {
+		t.Error("the user's skill was removed")
+	}
+	if _, err := os.Stat(filepath.Join(outside, marker)); err != nil {
+		t.Error("the linked directory was emptied")
+	}
+	if !strings.Contains(out.String(), "removed pg-old-name, which this version no longer ships") {
+		t.Errorf("output:\n%s", out.String())
+	}
+}
+
 // Every skill names itself as its directory does, says when to use it, and names only tools the server has.
 func TestSkillsAreWellFormed(t *testing.T) {
 	tools := []string{"execute_sql", "explain_query", "get_object_details", "list_objects", "list_schemas",
@@ -426,4 +477,67 @@ func TestRunWithoutURIAndTerminal(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut.String(), "no database URI") {
 		t.Errorf("code %d, stderr %q", code, errOut.String())
 	}
+}
+
+// onInterrupt runs an exit func instead of os.Exit; done reports the code it got.
+func interrupt(t *testing.T) (chan os.Signal, *bytes.Buffer, chan int, *bool) {
+	t.Helper()
+	sig := make(chan os.Signal, 1)
+	var out bytes.Buffer
+	done := make(chan int, 1)
+	restored := new(bool)
+	go onInterrupt(sig, func() { *restored = true }, &out, func(code int) { done <- code })
+	return sig, &out, done, restored
+}
+
+func TestInterruptOutsideACriticalStepExitsAtOnce(t *testing.T) {
+	sig, _, done, restored := interrupt(t)
+	sig <- os.Interrupt
+	select {
+	case code := <-done:
+		if code != 130 || !*restored {
+			t.Errorf("code %d, restored %v", code, *restored)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no exit")
+	}
+	critical.Unlock() // the handler keeps the lock, as the process would end there
+}
+
+func TestInterruptWaitsForACriticalStep(t *testing.T) {
+	critical.Lock()
+	sig, out, done, _ := interrupt(t)
+	sig <- os.Interrupt
+	select {
+	case <-done:
+		t.Fatal("exited during the critical step")
+	case <-time.After(200 * time.Millisecond):
+	}
+	critical.Unlock()
+	select {
+	case code := <-done:
+		if code != 130 || !strings.Contains(out.String(), "press Ctrl-C again") {
+			t.Errorf("code %d, stderr %q", code, out.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no exit after the step")
+	}
+	critical.Unlock()
+}
+
+func TestSecondInterruptStopsACriticalStep(t *testing.T) {
+	critical.Lock()
+	sig, out, done, restored := interrupt(t)
+	sig <- os.Interrupt
+	time.Sleep(100 * time.Millisecond) // let the handler start waiting
+	sig <- os.Interrupt
+	select {
+	case code := <-done:
+		if code != 130 || !*restored || !strings.Contains(out.String(), "stopped during a step") {
+			t.Errorf("code %d, restored %v, stderr %q", code, *restored, out.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second interrupt did not stop")
+	}
+	critical.Unlock() // the step itself: the handler stopped without the lock
 }
