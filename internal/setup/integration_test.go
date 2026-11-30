@@ -16,15 +16,15 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
 )
 
-// fakeClients puts claude and codex scripts on the PATH that append their arguments, and the entry claude reads
-// on its standard input, to <dir>/<cli>.log. It points HOME, the client homes and PGPASSFILE into the temporary
+// fakeClients puts claude and codex scripts on the PATH that append their arguments to <dir>/<cli>.log; like claude
+// inside a Claude Code session, they refuse an entry read from standard input. It points HOME, the client homes and PGPASSFILE into the temporary
 // directory, and returns it.
 func fakeClients(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, cli := range []string{"claude", "codex"} {
 		log := filepath.Join(dir, cli+".log")
-		script := "#!/bin/sh\necho \"$*\" >> " + log + "\n[ \"$2\" = add-json ] && cat >> " + log + " && echo >> " + log + "\nexit 0\n"
+		script := "#!/bin/sh\necho \"$*\" >> " + log + "\n[ \"$2\" = add-json ] && [ \"$6\" = - ] && exit 1\nexit 0\n"
 		if err := os.WriteFile(filepath.Join(dir, cli), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}

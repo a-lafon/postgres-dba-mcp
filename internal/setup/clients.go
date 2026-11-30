@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -85,28 +84,32 @@ func registerCodex(ctx context.Context, _ func(string) string, name string, env 
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		args = append(args, "--env", k+"="+env[k])
 	}
-	return runCLI(ctx, "codex", nil, append(append(args, "--"), command...)...)
+	return runCLI(ctx, "codex", append(append(args, "--"), command...)...)
 }
 
 // registerClaude replaces the entry in the user scope. claude mcp add refuses an existing name, so the old entry is
 // removed first; it is read beforehand and added back if the new one is refused, so that a failed run never leaves
-// the user without a server. The entry goes through standard input, which keeps the URI out of the process list.
+// the user without a server. The entry is an argument: claude refuses to read it from standard input inside a Claude
+// Code session, where an agent may run setup. Only --inline puts a password in it, as codex's --env does anyway.
+// Ctrl-C waits for the end of this section, so that it cannot fall between the removal and the add.
 func registerClaude(ctx context.Context, getenv func(string) string, name string, env map[string]string, command []string) error {
 	entry, err := json.Marshal(map[string]any{"type": "stdio", "command": command[0], "args": command[1:], "env": env})
 	if err != nil {
 		return err
 	}
+	critical.Lock()
+	defer critical.Unlock()
 	old := claudeEntry(getenv, name)
 	if old != nil {
-		if err := runCLI(ctx, "claude", nil, "mcp", "remove", "-s", "user", name); err != nil {
+		if err := runCLI(ctx, "claude", "mcp", "remove", "-s", "user", name); err != nil {
 			return err
 		}
 	}
-	addErr := runCLI(ctx, "claude", entry, "mcp", "add-json", "-s", "user", name, "-")
+	addErr := runCLI(ctx, "claude", "mcp", "add-json", "-s", "user", name, string(entry))
 	if addErr == nil || old == nil {
 		return addErr
 	}
-	if err := runCLI(ctx, "claude", old, "mcp", "add-json", "-s", "user", name, "-"); err != nil {
+	if err := runCLI(ctx, "claude", "mcp", "add-json", "-s", "user", name, string(old)); err != nil {
 		return fmt.Errorf("%w\nthe previous entry %q was removed and could not be added back: %v", addErr, name, err)
 	}
 	return fmt.Errorf("%w\nthe previous entry %q is unchanged", addErr, name)
@@ -136,13 +139,10 @@ func claudeEntry(getenv func(string) string, name string) json.RawMessage {
 	return cfg.MCPServers[name]
 }
 
-// runCLI runs a client command, with stdin as its input when not nil, and returns its output in the error.
+// runCLI runs a client command and returns its output in the error.
 // cli is a constant of this file, and the arguments are passed without a shell.
-func runCLI(ctx context.Context, cli string, stdin []byte, args ...string) error {
+func runCLI(ctx context.Context, cli string, args ...string) error {
 	cmd := exec.CommandContext(ctx, cli, args...) //nolint:gosec // see above
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
-	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s %s failed: %v\n%s", cli, strings.Join(args[:2], " "), err, strings.TrimSpace(string(out)))
 	}

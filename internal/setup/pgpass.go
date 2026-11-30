@@ -110,6 +110,8 @@ func writePgpass(path string, key [4]string, password string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+	critical.Lock()
+	defer critical.Unlock()
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".pgpass-*")
 	if err != nil {
 		return err

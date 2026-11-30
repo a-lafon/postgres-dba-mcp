@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -46,6 +47,9 @@ Flags:
 const defaultName = "postgres-dba"
 
 var validName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// critical is held while setup changes a file or a client entry in several steps; Ctrl-C waits for it.
+var critical sync.Mutex
 
 // options are the flags and argument of the setup subcommand.
 type options struct {
@@ -100,6 +104,7 @@ func Run(ctx context.Context, args []string, version string, getenv func(string)
 	defer signal.Stop(sig)
 	go func() {
 		<-sig
+		critical.Lock() // never exit between the removal of an entry and its replacement, or mid-write of a file
 		if restore != nil {
 			restore()
 		}

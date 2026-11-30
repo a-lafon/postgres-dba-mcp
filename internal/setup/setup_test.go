@@ -229,8 +229,8 @@ func TestServerCommand(t *testing.T) {
 	}
 }
 
-// fakeCLI puts a script named cli on the PATH that logs its arguments, then its standard input, to <dir>/<cli>.log,
-// and runs body (shell) to decide its exit code.
+// fakeCLI puts a script named cli on the PATH that logs its arguments to <dir>/<cli>.log, and runs body (shell) to
+// decide its exit code.
 func fakeCLI(t *testing.T, cli, body string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -238,7 +238,9 @@ func fakeCLI(t *testing.T, cli, body string) string {
 	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, cli+".log")
-	script := "#!/bin/sh\necho \"ARGS $*\" >> " + log + "\nif [ \"$2\" = add-json ]; then cat >> " + log + "; echo >> " + log + "; fi\n" + body + "\n"
+	// Like claude inside a Claude Code session, the script refuses an entry read from standard input.
+	script := "#!/bin/sh\necho \"ARGS $*\" >> " + log + "\n" +
+		"if [ \"$2\" = add-json ] && [ \"$6\" = - ]; then echo 'Reading the JSON from stdin is refused'; exit 1; fi\n" + body + "\n"
 	if err := os.WriteFile(filepath.Join(dir, cli), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -287,8 +289,8 @@ func TestRegisterClaude(t *testing.T) {
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "claude.log"))
 		var got map[string]any
-		lines := strings.Split(string(b), "\n")
-		if lines[0] != "ARGS mcp add-json -s user pg -" || json.Unmarshal([]byte(lines[1]), &got) != nil {
+		entry, ok := strings.CutPrefix(strings.TrimSuffix(string(b), "\n"), "ARGS mcp add-json -s user pg ")
+		if !ok || json.Unmarshal([]byte(entry), &got) != nil {
 			t.Fatalf("log:\n%s", b)
 		}
 		if got["command"] != "/new" || got["env"].(map[string]any)["DATABASE_URI"] != env["DATABASE_URI"] || got["args"].([]any)[0] != "-x" {
@@ -301,19 +303,19 @@ func TestRegisterClaude(t *testing.T) {
 			t.Fatal(err)
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "claude.log"))
-		if !strings.HasPrefix(string(b), "ARGS mcp remove -s user pg\nARGS mcp add-json -s user pg -\n") || strings.Contains(string(b), "/old") {
+		if !strings.HasPrefix(string(b), "ARGS mcp remove -s user pg\nARGS mcp add-json -s user pg {") || strings.Contains(string(b), "/old") {
 			t.Errorf("log:\n%s", b)
 		}
 	})
 	t.Run("refused add puts the old entry back", func(t *testing.T) {
 		// add-json fails for the new entry only.
-		dir := fakeCLI(t, "claude", `[ "$2" = add-json ] && grep -q /new `+"\"$0.log\""+` && [ ! -f "$0.failed" ] && touch "$0.failed" && echo refused && exit 1; exit 0`)
+		dir := fakeCLI(t, "claude", `case "$*" in *add-json*/new*) echo refused; exit 1;; esac; exit 0`)
 		err := registerClaude(context.Background(), claudeHome(t, old), "pg", env, []string{"/new"})
 		if err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), `previous entry "pg" is unchanged`) {
 			t.Fatalf("error %v", err)
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "claude.log"))
-		if !strings.HasSuffix(string(b), "ARGS mcp add-json -s user pg -\n"+old+"\n") {
+		if !strings.HasSuffix(string(b), "ARGS mcp add-json -s user pg "+old+"\n") {
 			t.Errorf("the old entry was not added back:\n%s", b)
 		}
 	})
