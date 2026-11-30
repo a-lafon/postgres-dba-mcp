@@ -11,12 +11,14 @@ The tools below come from the postgres-dba MCP server. If several postgres-dba s
 
 ## Steps
 
-1. **How old are the statistics?** Every usage count below starts at the last statistics reset. Read it first:
+1. **How old are the statistics?** Every usage count below starts at the last statistics reset. Read it first, with two `execute_sql` calls (the tool runs one statement per call):
    ```sql
    SELECT stats_reset FROM pg_stat_database WHERE datname = current_database();
+   ```
+   ```sql
    SELECT stats_reset FROM pg_stat_statements_info;  -- PostgreSQL 14 and later
    ```
-   with `execute_sql`. Statistics younger than a full business cycle (often a week or a month) cannot prove an index is unused: say so and lower every "drop" to "watch".
+   Statistics younger than a full business cycle (often a week or a month) cannot prove an index is unused: say so and lower every "drop" to "watch".
 2. **Indexes to drop.** `analyze_db_health` with `health_type: index` reports invalid, duplicate, bloated and rarely used indexes.
 3. **The workload.** `get_top_queries` with `sort_by: resources` lists the statements that weigh the most.
 4. **Indexes to add.** `analyze_workload_indexes` proposes indexes for that workload. For a candidate on one hot query, confirm it with `explain_query` and `hypothetical_indexes`.

@@ -12,10 +12,14 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/term"
 
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
@@ -77,6 +81,7 @@ func Run(ctx context.Context, args []string, version string, getenv func(string)
 		return 2
 	}
 	s := &session{opts: opts, version: version, getenv: getenv, in: bufio.NewReader(stdin), out: stdout}
+	var restore func()
 	if f, ok := stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		s.interactive = true
 		s.readPassword = func() (string, error) {
@@ -84,7 +89,23 @@ func Run(ctx context.Context, args []string, version string, getenv func(string)
 			_, _ = fmt.Fprintln(stdout)
 			return string(b), err
 		}
+		if st, err := term.GetState(int(f.Fd())); err == nil {
+			restore = func() { _ = term.Restore(int(f.Fd()), st) }
+		}
 	}
+	// A read from the terminal does not end when ctx is canceled: Ctrl-C has to stop the process itself, after
+	// turning the echo back on if it came during the password.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		<-sig
+		if restore != nil {
+			restore()
+		}
+		_, _ = fmt.Fprintln(stderr, "\ninterrupted")
+		os.Exit(130)
+	}()
 	if err := s.run(ctx); err != nil {
 		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -152,8 +173,8 @@ func (s *session) run(ctx context.Context) error {
 		}
 	}
 	rep, err := check(ctx, withPassword(u, password))
-	if err != nil && password == "" && s.interactive {
-		// No password worked only if the pgpass file or the server's trust rules provide one: ask for it.
+	if password == "" && s.interactive && passwordRefused(err) {
+		// Without a password, only the pgpass file or the server's trust rules could have provided one.
 		_, _ = fmt.Fprint(s.out, "Password: ")
 		if password, err = s.readPassword(); err != nil {
 			return err
@@ -184,11 +205,17 @@ func (s *session) run(ctx context.Context) error {
 		}
 	}
 
-	registered := bare
+	env := map[string]string{"DATABASE_URI": bare}
 	if password != "" {
 		if inline {
-			registered = withPassword(u, password)
+			env["DATABASE_URI"] = withPassword(u, password)
 		} else if err := s.storePassword(ctx, bare, password); err != nil {
+			return err
+		}
+	}
+	if p := s.getenv("PGPASSFILE"); p != "" && !inline {
+		// A client started from a desktop or an IDE does not inherit the variable, and would read ~/.pgpass.
+		if env["PGPASSFILE"], err = filepath.Abs(p); err != nil {
 			return err
 		}
 	}
@@ -198,7 +225,7 @@ func (s *session) run(ctx context.Context) error {
 	}
 	var labels []string
 	for _, c := range clients {
-		if err := s.register(ctx, c, registered, command); err != nil {
+		if err := s.register(ctx, c, env, command); err != nil {
 			return err
 		}
 		if inline && password != "" {
@@ -238,7 +265,24 @@ func (s *session) uri() (*url.URL, string, error) {
 		return nil, "", errors.New("the database URI names no user: postgres://user@host:5432/db")
 	}
 	password, _ := u.User.Password()
+	// The driver also reads a password from the query string, where it wins over the user info: move it out, so
+	// that it is stored like the other one instead of staying in the client configuration.
+	if q := u.Query(); q.Has("password") {
+		password = q.Get("password")
+		q.Del("password")
+		u.RawQuery = q.Encode()
+	}
+	if u.Query().Has("sslpassword") {
+		s.say("!", "sslpassword stays in the URI, in plain text in the client configuration: setup only moves the password")
+	}
 	return u, password, nil
+}
+
+// passwordRefused reports whether err is the server refusing the password (SQLSTATE 28P01), the one connection
+// error that typing a password can fix.
+func passwordRefused(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "28P01"
 }
 
 // withPassword returns u as a string with password, or without any password when it is empty.

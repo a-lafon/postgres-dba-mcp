@@ -16,19 +16,20 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
 )
 
-// fakeClients puts claude and codex scripts on the PATH that append their arguments to <dir>/<cli>.log; their
-// "mcp remove" fails, as it does for an entry that does not exist. It points HOME, the client homes and
-// PGPASSFILE into the temporary directory, and returns it.
+// fakeClients puts claude and codex scripts on the PATH that append their arguments, and the entry claude reads
+// on its standard input, to <dir>/<cli>.log. It points HOME, the client homes and PGPASSFILE into the temporary
+// directory, and returns it.
 func fakeClients(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, cli := range []string{"claude", "codex"} {
-		script := "#!/bin/sh\necho \"$*\" >> " + filepath.Join(dir, cli+".log") + "\n[ \"$2\" = remove ] && exit 1\nexit 0\n"
+		log := filepath.Join(dir, cli+".log")
+		script := "#!/bin/sh\necho \"$*\" >> " + log + "\n[ \"$2\" = add-json ] && cat >> " + log + " && echo >> " + log + "\nexit 0\n"
 		if err := os.WriteFile(filepath.Join(dir, cli), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/bin"+string(os.PathListSeparator)+"/usr/bin") // the scripts need cat
 	t.Setenv("HOME", dir)
 	// In the process environment, not only in setup's: the driver reads PGPASSFILE from there.
 	t.Setenv("PGPASSFILE", filepath.Join(dir, "pgpass"))
@@ -72,8 +73,15 @@ func TestSetupStoresThePasswordInPgpass(t *testing.T) {
 		if strings.Contains(log, ":"+pw+"@") {
 			t.Errorf("%s received the password:\n%s", cli, log)
 		}
-		if !strings.Contains(log, "DATABASE_URI="+bare+" -- ") {
-			t.Errorf("%s did not receive the bare URI:\n%s", cli, log)
+		pgpass := filepath.Join(dir, "pgpass")
+		want := []string{"DATABASE_URI=" + bare + " ", "PGPASSFILE=" + pgpass + " "}
+		if cli == "claude" {
+			want = []string{`"DATABASE_URI":"` + bare + `"`, `"PGPASSFILE":"` + pgpass + `"`}
+		}
+		for _, w := range want {
+			if !strings.Contains(log, w) {
+				t.Errorf("%s did not receive %s:\n%s", cli, w, log)
+			}
 		}
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "pgpass")); err != nil || !strings.HasSuffix(string(b), ":"+pw+"\n") {
@@ -98,7 +106,7 @@ func TestSetupInlineNoSkillsOneClient(t *testing.T) {
 	if code := Run(context.Background(), args, "1.2.3", env(dir), strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("code %d\n%s%s", code, out.String(), errOut.String())
 	}
-	if log := readLog(t, dir, "codex"); !strings.Contains(log, "mcp add prod --env DATABASE_URI="+testpg.RO(t)+" -- ") {
+	if log := readLog(t, dir, "codex"); !strings.Contains(log, "mcp add prod --env DATABASE_URI="+testpg.RO(t)+" -- ") || strings.Contains(log, "PGPASSFILE") {
 		t.Errorf("codex:\n%s", log)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "claude.log")); err == nil {
@@ -199,5 +207,32 @@ func TestSetupReportsTheReadOnlyRole(t *testing.T) {
 	}
 	if !r.statements || !r.hypopg {
 		t.Errorf("the fixture has both extensions: %+v", r)
+	}
+}
+
+// Only a refused password makes setup ask for one: an unreachable host fails at once, without the question.
+func TestSetupAsksNoPasswordForANetworkError(t *testing.T) {
+	dir := fakeClients(t)
+	var out bytes.Buffer
+	s := &session{
+		opts: options{name: defaultName, dsn: "postgres://u@127.0.0.1:1/d?sslmode=disable"}, version: "1.2.3", getenv: env(dir),
+		out: &out, interactive: true, in: bufio.NewReader(strings.NewReader("")),
+		readPassword: func() (string, error) { t.Error("the password was asked"); return "", nil },
+	}
+	if err := s.run(context.Background()); err == nil || !strings.Contains(err.Error(), "cannot connect") {
+		t.Errorf("error %v", err)
+	}
+}
+
+// A password given as ?password= ends up in the pgpass file, not in the client configuration.
+func TestSetupMovesTheQueryPassword(t *testing.T) {
+	dir := fakeClients(t)
+	bare, pw := split(t)
+	var out, errOut bytes.Buffer
+	if code := Run(context.Background(), []string{"--client=codex", "--no-skills", bare + "&password=" + pw}, "1.2.3", env(dir), strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("code %d\n%s%s", code, out.String(), errOut.String())
+	}
+	if log := readLog(t, dir, "codex"); strings.Contains(log, "password=") || !strings.Contains(log, "DATABASE_URI="+bare+" ") {
+		t.Errorf("codex:\n%s", log)
 	}
 }

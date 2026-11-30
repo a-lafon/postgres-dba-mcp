@@ -44,13 +44,12 @@ func effectiveVersion(v string, read func() (*debug.BuildInfo, bool)) string {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	var code int
 	if len(os.Args) > 1 && os.Args[1] == "setup" {
-		code = setup.Run(ctx, os.Args[2:], effectiveVersion(version, debug.ReadBuildInfo), os.Getenv, os.Stdin, os.Stdout, os.Stderr)
-	} else {
-		code = run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+		// setup handles Ctrl-C itself: it reads the terminal, which a canceled context does not interrupt.
+		os.Exit(setup.Run(context.Background(), os.Args[2:], effectiveVersion(version, debug.ReadBuildInfo), os.Getenv, os.Stdin, os.Stdout, os.Stderr))
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }

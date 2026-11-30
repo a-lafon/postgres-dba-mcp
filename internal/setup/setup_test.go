@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgpassfile"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/a-lafon/postgres-dba-mcp/skills"
 )
@@ -60,6 +64,7 @@ func TestPgpassFieldsRoundTrip(t *testing.T) {
 }
 
 func TestWritePgpassReplacesItsLineOnly(t *testing.T) {
+	t.Setenv("PGPASSFILE", "") // the driver's own parser is pointed at path below
 	path := filepath.Join(t.TempDir(), "sub", "pgpass")
 	key := [4]string{"db.example.com", "5432", "app", "ro"}
 	if err := writePgpass(path, key, "first"); err != nil {
@@ -79,7 +84,8 @@ func TestWritePgpassReplacesItsLineOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(b), "db.example.com") != 1 || !strings.Contains(string(b), "other:5432:*:me:keep") || !strings.Contains(string(b), "# mine") {
+	if strings.Count(string(b), "db.example.com") != 1 || !strings.HasPrefix(string(b), "db.example.com:") ||
+		!strings.Contains(string(b), "other:5432:*:me:keep") || !strings.Contains(string(b), "# mine") {
 		t.Errorf("file:\n%s", b)
 	}
 	// The driver's own parser must read back the new password.
@@ -98,6 +104,90 @@ func TestWritePgpassReplacesItsLineOnly(t *testing.T) {
 		if st.Mode().Perm() != 0o600 {
 			t.Errorf("mode %v, want 0600", st.Mode().Perm())
 		}
+	}
+}
+
+// The driver takes the first matching line: a wildcard line written earlier must not hide the new password.
+func TestWritePgpassGoesBeforeAWildcard(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pgpass")
+	if err := os.WriteFile(path, []byte("*:*:*:ro:old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePgpass(path, [4]string{"h", "5432", "d", "ro"}, "new"); err != nil {
+		t.Fatal(err)
+	}
+	pf, err := pgpassfile.ReadPassfile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pf.FindPassword("h", "5432", "d", "ro"); got != "new" {
+		t.Errorf("driver reads %q", got)
+	}
+}
+
+func TestWritePgpassKeepsASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need privileges")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "dotfiles", "pgpass")
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("x:1:y:z:w\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, ".pgpass")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePgpass(link, [4]string{"h", "5432", "d", "u"}, "p"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Lstat(link); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced: %v %v", st, err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "h:5432:d:u:p\nx:1:y:z:w\n" {
+		t.Errorf("target:\n%s", b)
+	}
+}
+
+func TestWritePgpassRefusesALineBreak(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pgpass")
+	for _, key := range [][4]string{{"h", "5432", "d", "u\nx"}, {"h", "5432", "d", "u"}} {
+		pw := "p"
+		if key[3] == "u" {
+			pw = "secret\r"
+		}
+		err := writePgpass(path, key, pw)
+		if err == nil || !strings.Contains(err.Error(), "--inline") || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%v: error %v", key, err)
+		}
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("the file was written")
+	}
+}
+
+func TestURIMovesTheQueryPassword(t *testing.T) {
+	var out bytes.Buffer
+	s := &session{out: &out, opts: options{dsn: "postgres://u@h/d?sslmode=require&password=s%26cret&sslpassword=k"}}
+	u, pw, err := s.uri()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pw != "s&cret" || strings.Contains(withPassword(u, ""), "s%26cret") || !strings.Contains(withPassword(u, ""), "sslmode=require") {
+		t.Errorf("password %q, bare %s", pw, withPassword(u, ""))
+	}
+	if !strings.Contains(out.String(), "sslpassword stays") {
+		t.Errorf("no sslpassword warning: %q", out.String())
+	}
+}
+
+func TestPasswordRefused(t *testing.T) {
+	refused := fmt.Errorf("connect: %w", &pgconn.PgError{Code: "28P01"})
+	if !passwordRefused(refused) || passwordRefused(&pgconn.PgError{Code: "28000"}) || passwordRefused(errors.New("dial tcp: no such host")) || passwordRefused(nil) {
+		t.Error("wrong classification")
 	}
 }
 
@@ -139,16 +229,94 @@ func TestServerCommand(t *testing.T) {
 	}
 }
 
-func TestClientArguments(t *testing.T) {
-	add := findClient("claude").add("pg", "postgres://u@h/d", []string{"npx", "-y", "postgres-dba-mcp@1.0.0"})
-	want := "mcp add -s user pg -e DATABASE_URI=postgres://u@h/d -- npx -y postgres-dba-mcp@1.0.0"
-	if strings.Join(add, " ") != want {
-		t.Errorf("claude: %v", add)
+// fakeCLI puts a script named cli on the PATH that logs its arguments, then its standard input, to <dir>/<cli>.log,
+// and runs body (shell) to decide its exit code.
+func fakeCLI(t *testing.T, cli, body string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell scripts stand in for the clients")
 	}
-	add = findClient("codex").add("pg", "postgres://u@h/d", []string{"/bin/pdm"})
-	if strings.Join(add, " ") != "mcp add pg --env DATABASE_URI=postgres://u@h/d -- /bin/pdm" {
-		t.Errorf("codex: %v", add)
+	dir := t.TempDir()
+	log := filepath.Join(dir, cli+".log")
+	script := "#!/bin/sh\necho \"ARGS $*\" >> " + log + "\nif [ \"$2\" = add-json ]; then cat >> " + log + "; echo >> " + log + "; fi\n" + body + "\n"
+	if err := os.WriteFile(filepath.Join(dir, cli), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/bin"+string(os.PathListSeparator)+"/usr/bin") // the script needs cat and grep
+	return dir
+}
+
+func TestRegisterCodexArguments(t *testing.T) {
+	dir := fakeCLI(t, "codex", "exit 0")
+	env := map[string]string{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/p"}
+	if err := registerCodex(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "codex.log"))
+	if want := "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/d --env PGPASSFILE=/p -- npx -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
+		t.Errorf("got %q, want %q", b, want)
+	}
+}
+
+// claudeHome writes a .claude.json whose user scope holds entry under name pg, or no entry when it is empty.
+func claudeHome(t *testing.T, entry string) func(string) string {
+	t.Helper()
+	home := t.TempDir()
+	servers := "{}"
+	if entry != "" {
+		servers = `{"pg":` + entry + `}`
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"mcpServers":`+servers+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func(k string) string {
+		if k == "CLAUDE_CONFIG_DIR" {
+			return home
+		}
+		return ""
+	}
+}
+
+func TestRegisterClaude(t *testing.T) {
+	old := `{"type":"stdio","command":"/old","args":[],"env":{}}`
+	env := map[string]string{"DATABASE_URI": "postgres://u@h/d?a=1&b=2"}
+	t.Run("new entry, no remove", func(t *testing.T) {
+		dir := fakeCLI(t, "claude", "exit 0")
+		if err := registerClaude(context.Background(), claudeHome(t, ""), "pg", env, []string{"/new", "-x"}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "claude.log"))
+		var got map[string]any
+		lines := strings.Split(string(b), "\n")
+		if lines[0] != "ARGS mcp add-json -s user pg -" || json.Unmarshal([]byte(lines[1]), &got) != nil {
+			t.Fatalf("log:\n%s", b)
+		}
+		if got["command"] != "/new" || got["env"].(map[string]any)["DATABASE_URI"] != env["DATABASE_URI"] || got["args"].([]any)[0] != "-x" {
+			t.Errorf("entry %v", got)
+		}
+	})
+	t.Run("existing entry replaced", func(t *testing.T) {
+		dir := fakeCLI(t, "claude", "exit 0")
+		if err := registerClaude(context.Background(), claudeHome(t, old), "pg", env, []string{"/new"}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "claude.log"))
+		if !strings.HasPrefix(string(b), "ARGS mcp remove -s user pg\nARGS mcp add-json -s user pg -\n") || strings.Contains(string(b), "/old") {
+			t.Errorf("log:\n%s", b)
+		}
+	})
+	t.Run("refused add puts the old entry back", func(t *testing.T) {
+		// add-json fails for the new entry only.
+		dir := fakeCLI(t, "claude", `[ "$2" = add-json ] && grep -q /new `+"\"$0.log\""+` && [ ! -f "$0.failed" ] && touch "$0.failed" && echo refused && exit 1; exit 0`)
+		err := registerClaude(context.Background(), claudeHome(t, old), "pg", env, []string{"/new"})
+		if err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), `previous entry "pg" is unchanged`) {
+			t.Fatalf("error %v", err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "claude.log"))
+		if !strings.HasSuffix(string(b), "ARGS mcp add-json -s user pg -\n"+old+"\n") {
+			t.Errorf("the old entry was not added back:\n%s", b)
+		}
+	})
 }
 
 func TestInstallSkillsKeepsTheUsersOwn(t *testing.T) {

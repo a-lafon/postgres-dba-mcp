@@ -75,10 +75,20 @@ func pgpassKey(dsn string) ([4]string, error) {
 	return [4]string{host, strconv.Itoa(int(pc.Port)), pc.Database, pc.User}, nil
 }
 
-// writePgpass sets the password of key in the pgpass file at path: it replaces the line with the same four fields,
-// or appends one, and keeps every other line. The file is replaced atomically and left readable by its owner only,
-// which libpq requires.
+// writePgpass sets the password of key in the pgpass file at path: it removes the lines with the same four fields
+// and puts the new one first, since the driver takes the first line that matches and an earlier wildcard line would
+// hide it; every other line is kept. The file is replaced atomically, through its symbolic link if it is one, and
+// left readable by its owner only, which libpq requires.
 func writePgpass(path string, key [4]string, password string) error {
+	for _, f := range append(key[:], password) {
+		if strings.ContainsAny(f, "\r\n") {
+			return errors.New("a pgpass line cannot hold a line break, and the host, database, user or password has one: use --inline")
+		}
+	}
+	// Writing through the link keeps a pgpass file that dotfiles manage as a link. A dangling link is replaced.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
 	old, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -88,18 +98,14 @@ func writePgpass(path string, key [4]string, password string) error {
 		fields = append(fields, pgpassEscape(f))
 	}
 	entry := strings.Join(fields, ":")
-	var lines []string
-	replaced := false
+	lines := []string{entry}
 	if len(old) > 0 {
-		lines = strings.Split(strings.TrimRight(string(old), "\n"), "\n")
-	}
-	for i, l := range lines {
-		if f := pgpassFields(l); len(f) == 5 && [4]string(f[:4]) == key && !strings.HasPrefix(l, "#") {
-			lines[i], replaced = entry, true
+		for _, l := range strings.Split(strings.TrimRight(string(old), "\n"), "\n") {
+			if f := pgpassFields(l); len(f) == 5 && [4]string(f[:4]) == key && !strings.HasPrefix(l, "#") {
+				continue
+			}
+			lines = append(lines, l)
 		}
-	}
-	if !replaced {
-		lines = append(lines, entry)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

@@ -1,13 +1,17 @@
 package setup
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/a-lafon/postgres-dba-mcp/skills"
@@ -18,28 +22,13 @@ type client struct {
 	name, label, cli string
 	// home is the configuration directory: the environment variable that moves it, and its default under ~.
 	homeEnv, homeDefault string
-	remove               func(name string) []string
-	add                  func(name, dsn string, command []string) []string
+	// register adds or replaces the server entry name, which runs command with env.
+	register func(ctx context.Context, getenv func(string) string, name string, env map[string]string, command []string) error
 }
 
 var clients = []*client{
-	{
-		name: "claude", label: "Claude Code", cli: "claude",
-		homeEnv: "CLAUDE_CONFIG_DIR", homeDefault: ".claude",
-		remove: func(name string) []string { return []string{"mcp", "remove", "-s", "user", name} },
-		// The name goes before -e: -e takes several values and would swallow it.
-		add: func(name, dsn string, command []string) []string {
-			return append([]string{"mcp", "add", "-s", "user", name, "-e", "DATABASE_URI=" + dsn, "--"}, command...)
-		},
-	},
-	{
-		name: "codex", label: "Codex", cli: "codex",
-		homeEnv: "CODEX_HOME", homeDefault: ".codex",
-		remove: func(name string) []string { return []string{"mcp", "remove", name} },
-		add: func(name, dsn string, command []string) []string {
-			return append([]string{"mcp", "add", name, "--env", "DATABASE_URI=" + dsn, "--"}, command...)
-		},
-	},
+	{name: "claude", label: "Claude Code", cli: "claude", homeEnv: "CLAUDE_CONFIG_DIR", homeDefault: ".claude", register: registerClaude},
+	{name: "codex", label: "Codex", cli: "codex", homeEnv: "CODEX_HOME", homeDefault: ".codex", register: registerCodex},
 }
 
 func findClient(name string) *client {
@@ -76,17 +65,87 @@ func (c *client) skillsDir(getenv func(string) string) (string, error) {
 	return filepath.Join(home, c.homeDefault, "skills"), nil
 }
 
-// register replaces the server entry named s.opts.name in the client, so that running setup again updates it.
-func (s *session) register(ctx context.Context, c *client, dsn string, command []string) error {
-	// c.cli is a constant of this file, and the arguments are passed without a shell. Removing an entry that does
-	// not exist fails, as expected: that error is ignored.
-	_ = exec.CommandContext(ctx, c.cli, c.remove(s.opts.name)...).Run()                               //nolint:gosec // see above
-	out, err := exec.CommandContext(ctx, c.cli, c.add(s.opts.name, dsn, command)...).CombinedOutput() //nolint:gosec // see above
-	if err != nil {
-		// The output of the client may repeat its arguments, the URI included: show it without the password.
-		return fmt.Errorf("%s: %s mcp add failed: %v\n%s", c.label, c.cli, err, redact(string(out), dsn))
+// register adds the server entry to c, or replaces it so that running setup again updates it.
+func (s *session) register(ctx context.Context, c *client, env map[string]string, command []string) error {
+	if err := c.register(ctx, s.getenv, s.opts.name, env, command); err != nil {
+		// The output of the client may repeat the URI: show it without the password.
+		msg := err.Error()
+		if dsn := env["DATABASE_URI"]; dsn != "" {
+			msg = redact(msg, dsn)
+		}
+		return fmt.Errorf("%s: %s", c.label, msg)
 	}
 	s.say("✓", "%s: server %q registered (%s)", c.label, s.opts.name, strings.Join(command, " "))
+	return nil
+}
+
+// registerCodex relies on codex mcp add, which replaces an entry of the same name.
+func registerCodex(ctx context.Context, _ func(string) string, name string, env map[string]string, command []string) error {
+	args := []string{"mcp", "add", name}
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		args = append(args, "--env", k+"="+env[k])
+	}
+	return runCLI(ctx, "codex", nil, append(append(args, "--"), command...)...)
+}
+
+// registerClaude replaces the entry in the user scope. claude mcp add refuses an existing name, so the old entry is
+// removed first; it is read beforehand and added back if the new one is refused, so that a failed run never leaves
+// the user without a server. The entry goes through standard input, which keeps the URI out of the process list.
+func registerClaude(ctx context.Context, getenv func(string) string, name string, env map[string]string, command []string) error {
+	entry, err := json.Marshal(map[string]any{"type": "stdio", "command": command[0], "args": command[1:], "env": env})
+	if err != nil {
+		return err
+	}
+	old := claudeEntry(getenv, name)
+	if old != nil {
+		if err := runCLI(ctx, "claude", nil, "mcp", "remove", "-s", "user", name); err != nil {
+			return err
+		}
+	}
+	addErr := runCLI(ctx, "claude", entry, "mcp", "add-json", "-s", "user", name, "-")
+	if addErr == nil || old == nil {
+		return addErr
+	}
+	if err := runCLI(ctx, "claude", old, "mcp", "add-json", "-s", "user", name, "-"); err != nil {
+		return fmt.Errorf("%w\nthe previous entry %q was removed and could not be added back: %v", addErr, name, err)
+	}
+	return fmt.Errorf("%w\nthe previous entry %q is unchanged", addErr, name)
+}
+
+// claudeEntry returns the user-scope entry name as Claude Code stores it in .claude.json, or nil when there is none
+// or the file cannot be read.
+func claudeEntry(getenv func(string) string, name string) json.RawMessage {
+	dir := getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		dir = home
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if json.Unmarshal(b, &cfg) != nil {
+		return nil
+	}
+	return cfg.MCPServers[name]
+}
+
+// runCLI runs a client command, with stdin as its input when not nil, and returns its output in the error.
+// cli is a constant of this file, and the arguments are passed without a shell.
+func runCLI(ctx context.Context, cli string, stdin []byte, args ...string) error {
+	cmd := exec.CommandContext(ctx, cli, args...) //nolint:gosec // see above
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s %s failed: %v\n%s", cli, strings.Join(args[:2], " "), err, strings.TrimSpace(string(out)))
+	}
 	return nil
 }
 

@@ -31,7 +31,7 @@ The tools below come from the postgres-dba MCP server. If several postgres-dba s
 | `ADD FOREIGN KEY` | scans the table to validate, and locks both tables | `ADD CONSTRAINT ... NOT VALID`, then `VALIDATE CONSTRAINT` in a separate step |
 | `ADD CHECK` | scans the table under an `ACCESS EXCLUSIVE` lock | `NOT VALID`, then `VALIDATE CONSTRAINT` |
 | `ALTER COLUMN ... SET NOT NULL` | full scan under `ACCESS EXCLUSIVE` | `ADD CONSTRAINT c CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT c`, then `SET NOT NULL` (PostgreSQL 12 and later skip the scan), then drop `c` |
-| `ALTER COLUMN ... TYPE` | rewrites the table and its indexes, unless the change is binary-compatible (such as widening a `varchar(n)` or `varchar(n)` to `text`) | add a new column, backfill in batches, switch the application, drop the old column |
+| `ALTER COLUMN ... TYPE` | rewrites the table and its indexes, unless the change is binary-compatible (such as raising the length of a `varchar(n)`, or `varchar(n)` to `text`) | add a new column, backfill in batches, switch the application, drop the old column |
 | `ADD COLUMN ... DEFAULT <volatile>` (`random()`, `clock_timestamp()`, `gen_random_uuid()`) | rewrites the table; a constant default does not since PostgreSQL 11 | add the column without default, set the default, backfill in batches |
 | `UPDATE` or `DELETE` of many rows in one statement | long transaction, locks rows, bloats the table | batches by primary key range, each in its own transaction |
 | `ADD PRIMARY KEY` or `UNIQUE` | builds the index under a lock that blocks writes | `CREATE UNIQUE INDEX CONCURRENTLY`, then `ADD CONSTRAINT ... USING INDEX` |
