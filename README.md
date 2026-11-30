@@ -13,7 +13,7 @@
 
 Let Claude Code, Codex or any MCP client explore a PostgreSQL database, run SQL, read query plans, test hypothetical indexes, find the slowest queries and check the database's health, without flooding the model's context or escaping read-only mode.
 
-A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database. It is a drop-in replacement for [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0, with crystaldba's nine tools and parameters unchanged, plus a tenth, `analyze_locks`; switching is one line of client configuration, and [MIGRATION.md](MIGRATION.md) lists what changes.
+A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows. It is a drop-in replacement for [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0, with crystaldba's nine tools and parameters unchanged, plus a tenth, `analyze_locks`; switching is one line of client configuration, and [MIGRATION.md](MIGRATION.md) lists what changes.
 
 ## Why a bounded, read-only Postgres MCP server
 
@@ -69,6 +69,14 @@ Values keep their PostgreSQL text form, `NULL` (`\N`) stays distinct from an emp
 
 ## Install
 
+One command checks the database, registers the server with Claude Code and Codex, and installs the [skills](#skills):
+
+```sh
+npx -y postgres-dba-mcp setup
+```
+
+[Setup](#setup) says what it asks and what it writes. To install the server only, by hand, read on.
+
 With npm (Node.js 18 or later; macOS, Linux and Windows on amd64, macOS and Linux also on arm64), there is nothing to install: `npx` downloads the binary of your platform and runs it.
 
 ```sh
@@ -105,7 +113,72 @@ The Linux binaries and the image parse SQL with the native PostgreSQL parser (ab
 
 Check the install with `postgres-dba-mcp --version`. When the shell does not find it, `~/.local/bin` is not on your `PATH`: add it, or register the server with the full path.
 
+## Setup
+
+`setup` configures the server for you, in Claude Code and in Codex, and asks only for what it cannot guess:
+
+```
+$ npx -y postgres-dba-mcp setup
+Database URI (postgres://user@host:5432/db): postgres://pgdba_ro@db.example.com:5432/app
+Password:
+✓ Connected to PostgreSQL 17.6 as pgdba_ro
+✓ Role pgdba_ro can only read
+Configure Claude Code and Codex? [Y/n]
+Store the password in ~/.pgpass? [Y/n]
+Install the 4 DBA skills? [Y/n]
+✓ Password stored in ~/.pgpass (readable by you only)
+✓ Claude Code: server "postgres-dba" registered (npx -y postgres-dba-mcp@0.5.0)
+✓ Claude Code: skills pg-incident, pg-index-audit, pg-migration-review, pg-slow-query in ~/.claude/skills
+✓ Codex: server "postgres-dba" registered (npx -y postgres-dba-mcp@0.5.0)
+✓ Codex: skills pg-incident, pg-index-audit, pg-migration-review, pg-slow-query in ~/.codex/skills
+✓ Done. Restart Claude Code and Codex, then ask: "which queries cost the most on this database?"
+```
+
+In order, it:
+
+1. connects to the database and checks the role, before writing anything: a wrong password or a refused option stops it there. It warns when the role can write to a table or create objects, when it is a superuser or holds a powerful built-in role, and when `pg_stat_statements` or `hypopg` is missing (some tools and skill steps then do not work);
+2. configures every client whose command is on the `PATH` (`claude`, `codex`);
+3. stores the password in the [pgpass file](#credentials-outside-the-uri) (`~/.pgpass`, `%APPDATA%\postgresql\pgpass.conf` on Windows, or `PGPASSFILE`), readable by you only, and checks that the server connects without a password in its URI. The client configurations then hold the URI without the password;
+4. registers the server through each client's own command (`claude mcp add -s user`, `codex mcp add`). Started with `npx`, it registers `npx -y postgres-dba-mcp@<this version>`, so that the server and the skills stay the same version; started from an installed binary, it registers that binary's path;
+5. copies the [skills](#skills) into `~/.claude/skills` and `~/.codex/skills` (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move them). It never replaces a skill directory of the same name that it did not write.
+
+Running it again updates the server entry, the version and the skills. For several databases, run it once per database with its own `--name`; the skills are shared.
+
+The pgpass file keeps the password out of the client configurations, which are easy to commit, back up or show on screen. It does not hide the password from an agent that has a shell and runs as you: against that, the barrier is a [read-only role](#read-only-role).
+
+| Flag | |
+|---|---|
+| `--client` | comma list of clients to configure, `claude` and `codex` (default: every one found) |
+| `--name` | name of the server entry (default `postgres-dba`) |
+| `--password-stdin` | read the password from standard input |
+| `--inline` | keep the password in the client configuration, in plain text, instead of the pgpass file |
+| `--no-skills` | register the server only |
+| `--yes` | accept every default without asking |
+
+Without a terminal, `setup` asks nothing: pass the URI as an argument, and the password in it or with `--password-stdin`:
+
+```sh
+printf '%s' "$PGPASSWORD" | npx -y postgres-dba-mcp setup --yes --password-stdin postgres://pgdba_ro@db.example.com:5432/app
+```
+
+`setup` takes a `postgres://` URI. For a service name, another client (Cursor, VS Code, Gemini CLI…), or a project-level `.mcp.json`, configure the client by hand as below.
+
+## Skills
+
+Four agent skills, in [`skills/`](skills), each a `SKILL.md` that the client loads only when a request matches it. They chain the server's tools in the order a DBA would and add the judgment the tools do not hold:
+
+| Skill | Use it when | What it adds |
+|---|---|---|
+| [`pg-slow-query`](skills/pg-slow-query/SKILL.md) | one query is slow | reads the plan, tests an index with `hypothetical_indexes` before proposing it, prefers a rewrite or `ANALYZE` to a new index |
+| [`pg-index-audit`](skills/pg-index-audit/SKILL.md) | which indexes to add or drop | checks how old the statistics are, keeps indexes that back a constraint or may serve replicas |
+| [`pg-incident`](skills/pg-incident/SKILL.md) | the database is slow or blocked now | finds the root of a blocking chain, not its victims; gives `pg_cancel_backend` / `pg_terminate_backend` for a person to run |
+| [`pg-migration-review`](skills/pg-migration-review/SKILL.md) | a migration is about to run in production | the lock each statement takes, the table sizes, the open transactions it would wait behind, and the safe rewrite |
+
+`setup` installs them. By hand, copy each directory of `skills/` into your client's skills directory (`~/.claude/skills`, `~/.codex/skills`, …). They need this server to be configured; none of them writes to the database.
+
 ## Quick start with Claude Code
+
+[`setup`](#setup) does what follows for you.
 
 Register the server with the database URI in its environment:
 
@@ -152,6 +225,8 @@ Through Docker, `localhost` inside the container is the container itself, and th
 
 ## Quick start with Codex
 
+[`setup`](#setup) does what follows for you.
+
 Register the server with the database URI in its environment:
 
 ```sh
@@ -170,7 +245,7 @@ Codex stops waiting for a tool after `tool_timeout_sec` (60 s by default). If yo
 
 ## Several databases
 
-One process serves one database. To use several, add one server entry per database. Each entry gets its own tools, so you can write permission rules per server. Use a read-only role everywhere, and `--access-mode=unrestricted` only where writes are intended.
+One process serves one database. To use several, add one server entry per database (with [`setup`](#setup), run it once per database with `--name`). Each entry gets its own tools, so you can write permission rules per server. Use a read-only role everywhere, and `--access-mode=unrestricted` only where writes are intended.
 
 ```json
 {

@@ -1,0 +1,259 @@
+package setup
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgpassfile"
+
+	"github.com/a-lafon/postgres-dba-mcp/skills"
+)
+
+func TestParseArgs(t *testing.T) {
+	o, err := parseArgs([]string{"postgres://u@h/d", "--client", "codex", "--no-skills", "--name=prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.dsn != "postgres://u@h/d" || len(o.clients) != 1 || o.clients[0] != "codex" || !o.noSkills || o.name != "prod" {
+		t.Errorf("got %+v", o)
+	}
+	for _, bad := range [][]string{{"--client", "cursor"}, {"--name", "a b"}, {"a", "b"}, {"--nope"}} {
+		if _, err := parseArgs(bad); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+}
+
+func TestURIErrorsNeverShowThePassword(t *testing.T) {
+	for _, raw := range []string{"mysql://u:hunter2@h/d", "postgres://:hunter2@h/d", "postgres://u:hunter2@h:bad/d"} {
+		s := &session{opts: options{dsn: raw}}
+		_, _, err := s.uri()
+		if err == nil {
+			t.Errorf("%s: no error", raw)
+			continue
+		}
+		if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: error shows the password: %v", raw, err)
+		}
+	}
+	s := &session{opts: options{dsn: "postgresql://u:p%3Ass@h:5433/d?sslmode=require"}}
+	u, pw, err := s.uri()
+	if err != nil || pw != "p:ss" || withPassword(u, "") != "postgresql://u@h:5433/d?sslmode=require" {
+		t.Errorf("got %v %q %v", u, pw, err)
+	}
+}
+
+func TestPgpassFieldsRoundTrip(t *testing.T) {
+	for _, f := range []string{"plain", `a:b`, `a\b`, `\:`, ""} {
+		got := pgpassFields(pgpassEscape(f) + ":x")
+		if len(got) != 2 || got[0] != f {
+			t.Errorf("%q: got %q", f, got)
+		}
+	}
+}
+
+func TestWritePgpassReplacesItsLineOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "pgpass")
+	key := [4]string{"db.example.com", "5432", "app", "ro"}
+	if err := writePgpass(path, key, "first"); err != nil {
+		t.Fatal(err)
+	}
+	// Another entry and a comment the user wrote must survive.
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString("# mine\nother:5432:*:me:keep\n")
+	_ = f.Close()
+	if err := writePgpass(path, key, `n:e\w`); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(b), "db.example.com") != 1 || !strings.Contains(string(b), "other:5432:*:me:keep") || !strings.Contains(string(b), "# mine") {
+		t.Errorf("file:\n%s", b)
+	}
+	// The driver's own parser must read back the new password.
+	pf, err := pgpassfile.ReadPassfile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pf.FindPassword(key[0], key[1], key[2], key[3]); got != `n:e\w` {
+		t.Errorf("driver reads %q", got)
+	}
+	if runtime.GOOS != "windows" {
+		st, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != 0o600 {
+			t.Errorf("mode %v, want 0600", st.Mode().Perm())
+		}
+	}
+}
+
+func TestPgpassKeyUsesDriverDefaults(t *testing.T) {
+	key, err := pgpassKey("postgres://ro@db.example.com/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key != [4]string{"db.example.com", "5432", "app", "ro"} {
+		t.Errorf("got %v", key)
+	}
+	if runtime.GOOS != "windows" {
+		key, err = pgpassKey("postgres://ro@/app?host=/tmp")
+		if err != nil || key[0] != "localhost" {
+			t.Errorf("unix socket: got %v %v", key, err)
+		}
+	}
+}
+
+func TestServerCommand(t *testing.T) {
+	env := func(v string) func(string) string {
+		return func(k string) string {
+			if k == "POSTGRES_DBA_MCP_LAUNCHER" {
+				return v
+			}
+			return ""
+		}
+	}
+	cmd, err := serverCommand("0.5.0", env("npm"))
+	if err != nil || strings.Join(cmd, " ") != "npx -y postgres-dba-mcp@0.5.0" && runtime.GOOS != "windows" {
+		t.Errorf("npm: %v %v", cmd, err)
+	}
+	exe, _ := os.Executable()
+	for _, c := range []struct{ version, launcher string }{{"0.5.0", ""}, {"dev", "npm"}} {
+		cmd, err := serverCommand(c.version, env(c.launcher))
+		if err != nil || len(cmd) != 1 || cmd[0] != exe {
+			t.Errorf("%+v: %v %v", c, cmd, err)
+		}
+	}
+}
+
+func TestClientArguments(t *testing.T) {
+	add := findClient("claude").add("pg", "postgres://u@h/d", []string{"npx", "-y", "postgres-dba-mcp@1.0.0"})
+	want := "mcp add -s user pg -e DATABASE_URI=postgres://u@h/d -- npx -y postgres-dba-mcp@1.0.0"
+	if strings.Join(add, " ") != want {
+		t.Errorf("claude: %v", add)
+	}
+	add = findClient("codex").add("pg", "postgres://u@h/d", []string{"/bin/pdm"})
+	if strings.Join(add, " ") != "mcp add pg --env DATABASE_URI=postgres://u@h/d -- /bin/pdm" {
+		t.Errorf("codex: %v", add)
+	}
+}
+
+func TestInstallSkillsKeepsTheUsersOwn(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "skills")
+	mine := filepath.Join(dir, "pg-incident")
+	if err := os.MkdirAll(mine, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mine, "SKILL.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	s := &session{version: "1.2.3", out: &out, getenv: func(k string) string {
+		if k == "CODEX_HOME" {
+			return home
+		}
+		return ""
+	}}
+	for range 2 { // the second run replaces what the first wrote
+		if err := s.installSkills(findClient("codex")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(mine, "SKILL.md")); string(b) != "mine" {
+		t.Errorf("the user's skill was overwritten")
+	}
+	for _, name := range skillNames() {
+		if name == "pg-incident" {
+			continue
+		}
+		v, err := os.ReadFile(filepath.Join(dir, name, marker))
+		if err != nil || string(v) != "1.2.3\n" {
+			t.Errorf("%s: marker %q %v", name, v, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if !strings.Contains(out.String(), "kept your own pg-incident") {
+		t.Errorf("output:\n%s", out.String())
+	}
+}
+
+// Every skill names itself as its directory does, says when to use it, and names only tools the server has.
+func TestSkillsAreWellFormed(t *testing.T) {
+	tools := []string{"execute_sql", "explain_query", "get_object_details", "list_objects", "list_schemas",
+		"get_top_queries", "analyze_db_health", "analyze_query_indexes", "analyze_workload_indexes", "analyze_locks"}
+	names := skillNames()
+	if len(names) != 4 {
+		t.Fatalf("skills: %v", names)
+	}
+	for _, name := range names {
+		b, err := fs.ReadFile(skills.FS, name+"/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(b)
+		front, _, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+		if !strings.HasPrefix(text, "---\n") || !ok {
+			t.Fatalf("%s: no front matter", name)
+		}
+		if !strings.Contains(front, "\nname: "+name+"\n") && !strings.HasPrefix(front, "name: "+name+"\n") {
+			t.Errorf("%s: name does not match the directory", name)
+		}
+		if !strings.Contains(front, "description: ") || !strings.Contains(front, "Use when") {
+			t.Errorf("%s: description must say when to use the skill", name)
+		}
+		for _, w := range strings.FieldsFunc(text, func(r rune) bool { return r == '`' }) {
+			if strings.HasPrefix(w, "analyze_") || strings.HasPrefix(w, "get_") || strings.HasPrefix(w, "list_") || strings.HasSuffix(w, "_sql") || strings.HasSuffix(w, "_query") {
+				found := false
+				for _, tool := range tools {
+					found = found || w == tool
+				}
+				if !found {
+					t.Errorf("%s: names %q, which is not a tool", name, w)
+				}
+			}
+		}
+	}
+}
+
+func TestLineAndConfirm(t *testing.T) {
+	s := &session{interactive: true, out: &bytes.Buffer{}, in: bufio.NewReader(strings.NewReader("\nn\nmaybe\n"))}
+	for _, want := range []bool{true, false} {
+		if got, err := s.confirm("? "); err != nil || got != want {
+			t.Errorf("got %v %v, want %v", got, err, want)
+		}
+	}
+	if _, err := s.confirm("? "); err == nil {
+		t.Error("maybe: no error")
+	}
+	s.in = bufio.NewReader(strings.NewReader("secret"))
+	if l, err := s.line(""); err != nil || l != "secret" {
+		t.Errorf("no newline: %q %v", l, err)
+	}
+	if _, err := s.line(""); err == nil {
+		t.Error("end of input: no error")
+	}
+}
+
+func TestRunWithoutURIAndTerminal(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := Run(context.Background(), nil, "dev", func(string) string { return "" }, strings.NewReader(""), &out, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "no database URI") {
+		t.Errorf("code %d, stderr %q", code, errOut.String())
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
 	"github.com/a-lafon/postgres-dba-mcp/internal/httpx"
 	"github.com/a-lafon/postgres-dba-mcp/internal/server"
+	"github.com/a-lafon/postgres-dba-mcp/internal/setup"
 )
 
 // version is set at build time with -ldflags "-X main.version=<v>".
@@ -44,7 +45,12 @@ func effectiveVersion(v string, read func() (*debug.BuildInfo, bool)) string {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+	var code int
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		code = setup.Run(ctx, os.Args[2:], effectiveVersion(version, debug.ReadBuildInfo), os.Getenv, os.Stdin, os.Stdout, os.Stderr)
+	} else {
+		code = run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+	}
 	stop()
 	os.Exit(code)
 }

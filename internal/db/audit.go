@@ -72,35 +72,9 @@ func (d *DB) runAudit() {
 	defer cancel()
 	var warnings []string
 	err := d.run(ctx, true, false, func(ctx context.Context, tx pgx.Tx) error {
-		warnings = warnings[:0]
-		var name string
-		var super, bypass, owns bool
-		var roles []string
-		var versionNum int
-		if err := tx.QueryRow(ctx, auditRoleSQL).Scan(&name, &super, &bypass, &roles, &owns, &versionNum); err != nil {
-			return err
-		}
-		if w := versionWarning(versionNum); w != "" {
-			warnings = append(warnings, w)
-		}
-		prefix := "WARNING: role " + name + ": "
-		if super {
-			warnings = append(warnings, prefix+"is a superuser; use a dedicated read-only role")
-		}
-		if bypass {
-			warnings = append(warnings, prefix+"bypasses row-level security")
-		}
-		for _, m := range auditMemberships {
-			for _, r := range roles {
-				if r == m.role {
-					warnings = append(warnings, prefix+m.text)
-				}
-			}
-		}
-		if owns {
-			warnings = append(warnings, prefix+"owns tables; prefer a role with SELECT only")
-		}
-		return nil
+		var err error
+		warnings, err = AuditRole(ctx, tx)
+		return err
 	})
 
 	d.mu.Lock()
@@ -114,4 +88,38 @@ func (d *DB) runAudit() {
 	}
 	d.audit = auditComplete
 	close(d.auditDone)
+}
+
+// AuditRole returns the warnings about the role of tx: a server newer than the tested ones, superuser, row-level
+// security bypass, privileged memberships, owned tables. It returns no warning for a role that can only read.
+func AuditRole(ctx context.Context, tx pgx.Tx) ([]string, error) {
+	var warnings []string
+	var name string
+	var super, bypass, owns bool
+	var roles []string
+	var versionNum int
+	if err := tx.QueryRow(ctx, auditRoleSQL).Scan(&name, &super, &bypass, &roles, &owns, &versionNum); err != nil {
+		return nil, err
+	}
+	if w := versionWarning(versionNum); w != "" {
+		warnings = append(warnings, w)
+	}
+	prefix := "WARNING: role " + name + ": "
+	if super {
+		warnings = append(warnings, prefix+"is a superuser; use a dedicated read-only role")
+	}
+	if bypass {
+		warnings = append(warnings, prefix+"bypasses row-level security")
+	}
+	for _, m := range auditMemberships {
+		for _, r := range roles {
+			if r == m.role {
+				warnings = append(warnings, prefix+m.text)
+			}
+		}
+	}
+	if owns {
+		warnings = append(warnings, prefix+"owns tables; prefer a role with SELECT only")
+	}
+	return warnings, nil
 }
