@@ -188,6 +188,10 @@ Store the password in ~/.pgpass? [Y/n]
 
 With the Cursor CLI (`cursor-agent`), for example, put the entry in `~/.cursor/mcp.json`; `cursor-agent mcp list` then shows it.
 
+With Claude Desktop, put the entry in `claude_desktop_config.json` (`~/Library/Application Support/Claude/` on macOS, `%APPDATA%\Claude\` on Windows), then quit Claude Desktop completely and start it again. `setup` copies no skills there.
+
+Claude on the web (claude.ai) cannot start a local server. It only reaches a remote MCP server from Anthropic's cloud, over the public internet: that means exposing this server, and through it the database, which is not a setup this README describes.
+
 ### Details
 
 <details>
