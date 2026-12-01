@@ -6,7 +6,7 @@
 # It downloads the archive for this OS and architecture, checks it against the
 # release's checksums.txt, and puts postgres-steward-mcp in
 # POSTGRES_STEWARD_MCP_INSTALL_DIR (default ~/.local/bin). POSTGRES_STEWARD_MCP_VERSION
-# picks a release tag, such as v0.1.0 (default: the latest).
+# picks a release tag, v1.0.0 or later (default: the latest).
 #
 # A file fetched with curl or wget is not quarantined by macOS, so the unsigned
 # binary runs without clearing that mark.

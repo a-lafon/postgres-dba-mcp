@@ -1,21 +1,23 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-lockup-dark.svg">
-    <img alt="postgres-dba-mcp" src="assets/logo/logo-lockup-light.svg" height="96">
+    <img alt="Postgres Steward" src="assets/logo/logo-lockup-light.svg" height="96">
   </picture>
 </p>
 
-<h1 align="center">The PostgreSQL MCP server you can point at production</h1>
+<h1 align="center">Postgres Steward</h1>
 
-<p align="center"><a href="https://glama.ai/mcp/servers/a-lafon/postgres-dba-mcp"><img alt="a-lafon/postgres-dba-mcp MCP server" src="https://glama.ai/mcp/servers/a-lafon/postgres-dba-mcp/badges/score.svg"></a></p>
+<p align="center"><strong>The PostgreSQL MCP server you can point at production</strong></p>
 
-<p align="center"><img alt="Three Claude Code questions on the Pagila sample database: execute_sql returns the top films by revenue as compact CSV with a row-count footer, analyze_db_health finds duplicate indexes on the payment partitions, and explain_query with a hypothetical index shows the estimated cost of a query dropping from 310 to 34" src="assets/demo.gif" width="860"></p>
+<p align="center"><a href="https://glama.ai/mcp/servers/a-lafon/postgres-steward-mcp"><img alt="a-lafon/postgres-steward-mcp MCP server" src="https://glama.ai/mcp/servers/a-lafon/postgres-steward-mcp/badges/score.svg"></a></p>
+
+<p align="center"><img alt="Three Claude Code questions during an incident on the Pagila sample database: analyze_locks finds an idle billing-api transaction that blocks an update on customer, and shows the queries with their literals erased (email = $1); asked for the row, execute_sql gets permission denied for table customer (SQLSTATE 42501) with a hint that gives the GRANT SELECT, and Claude answers that it cannot show it; explain_query with a hypothetical index shows the estimated cost of a query on rental dropping from 310.44 to 33.80" src="assets/demo.gif" width="860"></p>
 
 Let Claude Code, Codex or any MCP client explore a PostgreSQL database, run SQL, read query plans, test hypothetical indexes, find the slowest queries and check the database's health, without flooding the model's context or escaping read-only mode.
 
-A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows. It keeps the nine tools and parameters of [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0 and adds a tenth, `analyze_locks`; coming from crystaldba, switching is one line of client configuration, and [MIGRATION.md](MIGRATION.md) lists what changes.
+A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows.
 
-> On GitHub, this page follows the `main` branch, which can be ahead of the latest release. Each release keeps its own README on its tag: [releases](https://github.com/a-lafon/postgres-dba-mcp/releases).
+> On GitHub, this page follows the `main` branch, which can be ahead of the latest release. Each release keeps its own README on its tag: [releases](https://github.com/a-lafon/postgres-steward-mcp/releases).
 
 ## Four risks, and what holds each
 
@@ -44,24 +46,24 @@ On a PostgreSQL 17 database, as a read-only role:
 - **9 MB** of memory in a Linux container (2026-11-01);
 - **61 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-02).
 
-Method, every number including where postgres-dba-mcp does worse, and the comparison with crystaldba/postgres-mcp 0.3.0: [BENCHMARK.md](BENCHMARK.md). To run the harness: [bench/README.md](bench/README.md).
+Method, every number including where Postgres Steward does worse, and the comparison with crystaldba/postgres-mcp 0.3.0: [BENCHMARK.md](BENCHMARK.md). To run the harness: [bench/README.md](bench/README.md).
 
 ## How it compares with other Postgres MCP servers
 
 Features only, no measurements, read from each project's code or documentation at its latest release on 2026-11-25.
 
-postgres-dba-mcp is the choice when an AI agent must read one PostgreSQL database without being able to write to it and without filling its context: it is read-only by default, checks every statement with PostgreSQL's parser, and caps every result.
+Postgres Steward is the choice when an AI agent must read one PostgreSQL database without being able to write to it and without filling its context: it is read-only by default, checks every statement with PostgreSQL's parser, and caps every result.
 
 Choose DBHub or MCP Toolbox to reach MySQL, SQL Server or other databases from one server. Choose Microsoft postgres-mcp if the agent must write or bulk-load CSV files. @modelcontextprotocol/server-postgres is deprecated, and its read-only transaction can be ended by a `COMMIT` in the SQL.
 
-| | postgres-dba-mcp | [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) | [DBHub](https://github.com/bytebase/dbhub) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) (`--prebuilt postgres`) | [server-postgres](https://www.npmjs.com/package/@modelcontextprotocol/server-postgres) | [Microsoft postgres-mcp](https://github.com/microsoft/postgres-mcp) |
+| | Postgres Steward | [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) | [DBHub](https://github.com/bytebase/dbhub) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) (`--prebuilt postgres`) | [server-postgres](https://www.npmjs.com/package/@modelcontextprotocol/server-postgres) | [Microsoft postgres-mcp](https://github.com/microsoft/postgres-mcp) |
 |---|---|---|---|---|---|---|
-| Version | 0.4.3 | 0.3.0 | 2.1.0 | 1.18.0 | 0.6.2 | 0.3.1 (preview) |
-| Status | maintained | last release 0.3.0, May 2025 | maintained | maintained | deprecated, repository archived | maintained |
+| Version | 1.0.0 | 0.3.0 | 2.1.0 | 1.18.0 | 0.6.2 | 0.3.1 (preview) |
+| Status | maintained | last release 0.3.0, May 2025; commits on `main` in November 2026 | maintained | maintained | deprecated, repository archived | maintained |
 | License | MIT | MIT | MIT | Apache-2.0 | MIT | proprietary |
 | Databases | PostgreSQL | PostgreSQL | PostgreSQL, MySQL, SQL Server, SQLite and others | PostgreSQL, MySQL, Spanner and others | PostgreSQL | PostgreSQL |
 | Read-only by default | yes | no (`--access-mode=restricted`) | no (`readonly = true` per tool) | no option, relies on the role | yes | query tool yes; write tools unless `access_mode: ro` |
-| Read-only check | parser (libpg_query), function check, read-only transaction | parser (pglast), read-only transaction | parser (libpg-query), function deny-list, read-only transaction | none | read-only transaction, which a `COMMIT` in the SQL ends | not documented |
+| Read-only check | parser (libpg_query), function check, read-only transaction | parser (pglast), function allowlist, read-only transaction | parser (libpg-query), function deny-list, read-only transaction | none | read-only transaction, which a `COMMIT` in the SQL ends | not documented |
 | Tools by default | 10 | 9 | 2 | 29 | 1 | 13 |
 | EXPLAIN with hypothetical indexes | yes | yes | no | no | no | not documented |
 | Index recommendations | yes | yes | no | no | no | not documented |
@@ -88,7 +90,7 @@ Values keep their PostgreSQL text form, `NULL` (`\N`) stays distinct from an emp
 One command checks the database, registers the server with Claude Code, Codex, Copilot CLI and Gemini CLI, and installs the [skills](#skills):
 
 ```sh
-npx -y postgres-dba-mcp setup
+npx -y postgres-steward-mcp setup
 ```
 
 [Setup](#setup) says what it asks and what it writes.
@@ -99,38 +101,38 @@ npx -y postgres-dba-mcp setup
 With npm (Node.js 18 or later; macOS, Linux and Windows on amd64, macOS and Linux also on arm64), there is nothing to install: `npx` downloads the binary of your platform and runs it.
 
 ```sh
-npx -y postgres-dba-mcp --version
+npx -y postgres-steward-mcp --version
 ```
 
-In the quick starts below, use `npx -y postgres-dba-mcp` wherever the command is `postgres-dba-mcp`.
+In the quick starts below, use `npx -y postgres-steward-mcp` wherever the command is `postgres-steward-mcp`.
 
 With Homebrew (macOS and Linux):
 
 ```sh
-brew install a-lafon/tap/postgres-dba-mcp
+brew install a-lafon/tap/postgres-steward-mcp
 ```
 
-With the install script (macOS and Linux, amd64 and arm64): it downloads the release archive, checks it against `checksums.txt` and puts the binary in `~/.local/bin` (`POSTGRES_DBA_MCP_INSTALL_DIR` to change it, `POSTGRES_DBA_MCP_VERSION=v0.1.0` for a given release):
+With the install script (macOS and Linux, amd64 and arm64): it downloads the release archive, checks it against `checksums.txt` and puts the binary in `~/.local/bin` (`POSTGRES_STEWARD_MCP_INSTALL_DIR` to change it, `POSTGRES_STEWARD_MCP_VERSION=v1.0.0` for a given release, 1.0.0 or later):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/a-lafon/postgres-dba-mcp/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/a-lafon/postgres-steward-mcp/main/install.sh | sh
 ```
 
 With Docker (linux/amd64 and linux/arm64, non-root, no shell):
 
 ```sh
-docker run -i --rm -e DATABASE_URI ghcr.io/a-lafon/postgres-dba-mcp:latest
+docker run -i --rm -e DATABASE_URI ghcr.io/a-lafon/postgres-steward-mcp:latest
 ```
 
 `localhost` in the URI then means the container itself: on Docker Desktop use `host.docker.internal`, on Linux `--network=host` (see below).
 
-From a release archive, Windows included: download the archive for your system from the [releases page](https://github.com/a-lafon/postgres-dba-mcp/releases) (darwin, linux and windows on amd64; darwin and linux also on arm64), check it against `checksums.txt` (SHA-256), and put the `postgres-dba-mcp` binary on your `PATH`.
+From a release archive, Windows included: download the archive for your system from the [releases page](https://github.com/a-lafon/postgres-steward-mcp/releases) (darwin, linux and windows on amd64; darwin and linux also on arm64), check it against `checksums.txt` (SHA-256), and put the `postgres-steward-mcp` binary on your `PATH`.
 
 With the Go toolchain (Go 1.26 or later): `go install github.com/a-lafon/postgres-steward-mcp/cmd/postgres-steward-mcp@latest`.
 
 The Linux binaries and the image parse SQL with the native PostgreSQL parser (about 20 MB at start). The macOS and Windows binaries, and a plain `go install`, use a WASM copy of it, which peaks near 300 MB of memory at start and hands it back afterwards. With a C compiler, `CGO_ENABLED=1 go install -tags pgquery_cgo,netgo,osusergo github.com/a-lafon/postgres-steward-mcp/cmd/postgres-steward-mcp@latest` builds the native one.
 
-Check the install with `postgres-dba-mcp --version`. When the shell does not find it, `~/.local/bin` is not on your `PATH`: add it, or register the server with the full path.
+Check the install with `postgres-steward-mcp --version`. When the shell does not find it, `~/.local/bin` is not on your `PATH`: add it, or register the server with the full path.
 
 </details>
 
@@ -139,18 +141,18 @@ Check the install with `postgres-dba-mcp --version`. When the shell does not fin
 `setup` configures the server for you, in Claude Code, Codex, GitHub Copilot CLI and Gemini CLI, and asks only for what it cannot guess:
 
 ```
-$ npx -y postgres-dba-mcp setup
-Database URI (postgres://user@host:5432/db): postgres://pgdba_ro@db.example.com:5432/app
+$ npx -y postgres-steward-mcp setup
+Database URI (postgres://user@host:5432/db): postgres://steward_ro@db.example.com:5432/app
 Password:
-✓ Connected to PostgreSQL 17.6 as pgdba_ro
-✓ Role pgdba_ro can only read
+✓ Connected to PostgreSQL 17.6 as steward_ro
+✓ Role steward_ro can only read
 Configure Claude Code and Codex? [Y/n]
 Store the password in ~/.pgpass? [Y/n]
 Install the 4 DBA skills? [Y/n]
 ✓ Password stored in ~/.pgpass (readable by you only)
-✓ Claude Code: server "postgres-dba" registered (npx -y postgres-dba-mcp@0.5.0)
+✓ Claude Code: server "postgres-steward" registered (npx -y postgres-steward-mcp@1.0.0)
 ✓ Claude Code: skills pg-incident, pg-index-audit, pg-migration-review, pg-slow-query in ~/.claude/skills
-✓ Codex: server "postgres-dba" registered (npx -y postgres-dba-mcp@0.5.0)
+✓ Codex: server "postgres-steward" registered (npx -y postgres-steward-mcp@1.0.0)
 ✓ Codex: skills pg-incident, pg-index-audit, pg-migration-review, pg-slow-query in ~/.codex/skills
 ✓ Done. Restart Claude Code and Codex, then ask: "which queries cost the most on this database?"
 ```
@@ -160,7 +162,7 @@ Running it again updates the server entry, the version and the skills. For sever
 | Flag | |
 |---|---|
 | `--client` | comma list of clients to configure, `claude`, `codex`, `copilot` and `gemini` (default: every one found) |
-| `--name` | name of the server entry (default `postgres-dba`) |
+| `--name` | name of the server entry (default `postgres-steward`) |
 | `--password-stdin` | read the password from standard input |
 | `--inline` | keep the password in the client configuration, in plain text, instead of the pgpass file |
 | `--no-skills` | register the server only |
@@ -178,28 +180,28 @@ Where the password is:
 For any other client, `--print` checks the database and stores the password like a normal run, then registers nothing and prints the entry instead, in the `mcpServers` form that most clients read (VS Code names the key `servers`):
 
 ```
-$ npx -y postgres-dba-mcp setup --print postgres://pgdba_ro@db.example.com:5432/app
+$ npx -y postgres-steward-mcp setup --print postgres://steward_ro@db.example.com:5432/app
 Password:
-✓ Connected to PostgreSQL 17.6 as pgdba_ro
-✓ Role pgdba_ro can only read
+✓ Connected to PostgreSQL 17.6 as steward_ro
+✓ Role steward_ro can only read
 Store the password in ~/.pgpass? [Y/n]
 ✓ Password stored in ~/.pgpass (readable by you only)
 ✓ Nothing registered. Add this entry to the MCP configuration of your client:
 {
   "mcpServers": {
-    "postgres-dba": {
+    "postgres-steward": {
       "command": "npx",
       "args": [
         "-y",
-        "postgres-dba-mcp@0.5.0"
+        "postgres-steward-mcp@1.0.0"
       ],
       "env": {
-        "DATABASE_URI": "postgres://pgdba_ro@db.example.com:5432/app"
+        "DATABASE_URI": "postgres://steward_ro@db.example.com:5432/app"
       }
     }
   }
 }
-✓ Skills: copy each directory of https://github.com/a-lafon/postgres-dba-mcp/tree/v0.5.0/skills into the skills directory of your client, if it reads Agent Skills
+✓ Skills: copy each directory of https://github.com/a-lafon/postgres-steward-mcp/tree/v1.0.0/skills into the skills directory of your client, if it reads Agent Skills
 ```
 
 With the Cursor CLI (`cursor-agent`), for example, put the entry in `~/.cursor/mcp.json`; `cursor-agent mcp list` then shows it.
@@ -218,7 +220,7 @@ In order, `setup`:
 1. connects to the database and checks the role, before writing anything: a wrong password or a refused option stops it there. It warns when the role can write to a table or create objects, when it is a superuser or holds a powerful built-in role, and when `pg_stat_statements` or `hypopg` is missing (some tools and skill steps then do not work);
 2. configures every client whose command is on the `PATH` (`claude`, `codex`, `copilot`, `gemini`);
 3. stores the password in the [pgpass file](#credentials-outside-the-uri) (`~/.pgpass`, `%APPDATA%\postgresql\pgpass.conf` on Windows, or `PGPASSFILE`), readable by you only, and checks that the server connects without a password in its URI. The client configurations then hold the URI without the password. The line goes first in the file, since the first matching line wins; a password given as `?password=` is moved there too, and a `PGPASSFILE` set when you run `setup` is recorded in the entry, because a client started from a desktop or an IDE does not inherit it;
-4. registers the server through each client's own command (`claude mcp add -s user`, `codex mcp add`, `copilot mcp add`, `gemini mcp add -s user`). Started with `npx`, it registers `npx -y postgres-dba-mcp@<this version>`, so that the server and the skills stay the same version; started from an installed binary, it registers that binary's path;
+4. registers the server through each client's own command (`claude mcp add -s user`, `codex mcp add`, `copilot mcp add`, `gemini mcp add -s user`). Started with `npx`, it registers `npx -y postgres-steward-mcp@<this version>`, so that the server and the skills stay the same version; started from an installed binary, it registers that binary's path;
 5. copies the [skills](#skills) into `~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills` and `~/.gemini/skills` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `COPILOT_HOME` move the first three; `GEMINI_CLI_HOME` stands for `~` in the last). It never replaces a skill directory of the same name that it did not write.
 
 </details>
@@ -236,7 +238,7 @@ Gemini CLI 0.71 keeps an environment value only up to its first `=`, so `setup` 
 Without a terminal, `setup` asks nothing: pass the URI as an argument, and the password in it or with `--password-stdin`:
 
 ```sh
-printf '%s' "$PGPASSWORD" | npx -y postgres-dba-mcp setup --yes --password-stdin postgres://pgdba_ro@db.example.com:5432/app
+printf '%s' "$PGPASSWORD" | npx -y postgres-steward-mcp setup --yes --password-stdin postgres://steward_ro@db.example.com:5432/app
 ```
 
 </details>
@@ -266,13 +268,13 @@ Four agent skills, in [`skills/`](skills), each a `SKILL.md` that the client loa
 Register the server with the database URI in its environment:
 
 ```sh
-claude mcp add pg --env DATABASE_URI=postgres://pgdba_ro:secret@localhost:5432/pgdba -- postgres-dba-mcp
+claude mcp add pg --env DATABASE_URI=postgres://steward_ro:secret@localhost:5432/app -- postgres-steward-mcp
 ```
 
 Without an install, through npm:
 
 ```sh
-claude mcp add pg --env DATABASE_URI=postgres://pgdba_ro:secret@localhost:5432/pgdba -- npx -y postgres-dba-mcp
+claude mcp add pg --env DATABASE_URI=postgres://steward_ro:secret@localhost:5432/app -- npx -y postgres-steward-mcp
 ```
 
 Or put it in `.mcp.json`:
@@ -281,14 +283,14 @@ Or put it in `.mcp.json`:
 {
   "mcpServers": {
     "pg": {
-      "command": "postgres-dba-mcp",
+      "command": "postgres-steward-mcp",
       "env": { "DATABASE_URI": "${DATABASE_URI}" }
     }
   }
 }
 ```
 
-The URI can also be the first argument (`postgres-dba-mcp postgres://...`). When both are given they must be the same: the server refuses to start when they differ. The server starts without connecting: the first tool call opens the connection.
+The URI can also be the first argument (`postgres-steward-mcp postgres://...`). When both are given they must be the same: the server refuses to start when they differ. The server starts without connecting: the first tool call opens the connection.
 
 Connection options in the URI (`sslmode`, `sslrootcert`, `connect_timeout`, …) are honoured, and so is `search_path`, which is applied to every transaction rather than sent at connection time, because a transaction pooler refuses it there. A server setting such as `timezone` is reported as ignored for the same reason. A misspelled TLS option is refused at startup instead: left alone it would read as a server setting, and the connection would fall back to an unchecked certificate.
 
@@ -299,8 +301,8 @@ Through Docker, `localhost` inside the container is the container itself, and th
   "mcpServers": {
     "pg": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "-e", "DATABASE_URI", "ghcr.io/a-lafon/postgres-dba-mcp:latest"],
-      "env": { "DATABASE_URI": "postgres://pgdba_ro:secret@host.docker.internal:5432/pgdba" }
+      "args": ["run", "-i", "--rm", "-e", "DATABASE_URI", "ghcr.io/a-lafon/postgres-steward-mcp:latest"],
+      "env": { "DATABASE_URI": "postgres://steward_ro:secret@host.docker.internal:5432/app" }
     }
   }
 }
@@ -318,15 +320,15 @@ Through Docker, `localhost` inside the container is the container itself, and th
 Register the server with the database URI in its environment:
 
 ```sh
-codex mcp add pg --env DATABASE_URI=postgres://pgdba_ro:secret@localhost:5432/pgdba -- postgres-dba-mcp
+codex mcp add pg --env DATABASE_URI=postgres://steward_ro:secret@localhost:5432/app -- postgres-steward-mcp
 ```
 
 Or put it in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.pg]
-command = "postgres-dba-mcp"
-env = { DATABASE_URI = "postgres://pgdba_ro:secret@localhost:5432/pgdba" }
+command = "postgres-steward-mcp"
+env = { DATABASE_URI = "postgres://steward_ro:secret@localhost:5432/app" }
 ```
 
 Codex stops waiting for a tool after `tool_timeout_sec` (60 s by default). If you raise `--statement-timeout` above that, raise `tool_timeout_sec` in the same entry too.
@@ -344,11 +346,11 @@ One process serves one database. To use several, add one server entry per databa
 {
   "mcpServers": {
     "pg-prod": {
-      "command": "postgres-dba-mcp",
+      "command": "postgres-steward-mcp",
       "env": { "DATABASE_URI": "${PROD_DATABASE_URI}" }
     },
     "pg-staging": {
-      "command": "postgres-dba-mcp",
+      "command": "postgres-steward-mcp",
       "args": ["--access-mode=unrestricted"],
       "env": { "DATABASE_URI": "${STAGING_DATABASE_URI}" }
     }
@@ -379,10 +381,10 @@ You do not have to put the password in the URI or in `.mcp.json`. The driver (pg
 A URI without a password, with the password read from `~/.pgpass` (or the file named by `PGPASSFILE`) or from `PGPASSWORD`:
 
 ```sh
-DATABASE_URI=postgres://pgdba_ro@db.example.com:5432/pgdba
+DATABASE_URI=postgres://steward_ro@db.example.com:5432/app
 ```
 
-A `~/.pgpass` line has the form `host:port:database:user:password`, and the file must not be readable by others (`chmod 600`). `PGPASSWORD=... postgres-dba-mcp` works the same way.
+A `~/.pgpass` line has the form `host:port:database:user:password`, and the file must not be readable by others (`chmod 600`). `PGPASSWORD=... postgres-steward-mcp` works the same way.
 
 A named service from `pg_service.conf` (or the file named by `PGSERVICEFILE`):
 
@@ -394,8 +396,8 @@ DATABASE_URI="service=prod"
 [prod]
 host=db.example.com
 port=5432
-dbname=pgdba
-user=pgdba_ro
+dbname=app
+user=steward_ro
 sslmode=verify-full
 ```
 
@@ -405,23 +407,23 @@ The password never appears in the server's log: the startup line shows `user@hos
 
 ## Read-only role
 
-In `restricted` mode the server refuses writes, but the PostgreSQL role decides what the server can read and write. `postgres-dba-mcp role` prints the SQL script that creates that role. It never connects and runs nothing: review the script, then run it as a superuser, connected to the database the server will use.
+In `restricted` mode the server refuses writes, but the PostgreSQL role decides what the server can read and write. `postgres-steward-mcp role` prints the SQL script that creates that role. It never connects and runs nothing: review the script, then run it as a superuser, connected to the database the server will use.
 
 ```sh
-postgres-dba-mcp role > role.sql                                                  # observer: no table
-postgres-dba-mcp role --table public.orders --table public.accounts > role.sql   # observer and two whole tables
+postgres-steward-mcp role > role.sql                                                  # observer: no table
+postgres-steward-mcp role --table public.orders --table public.accounts > role.sql   # observer and two whole tables
 psql -v ON_ERROR_STOP=1 -d app -f role.sql
-psql -d app -c '\password pgdba_observer'
+psql -d app -c '\password steward_observer'
 ```
 
 The script runs in one transaction. It:
 
-- creates the role (`--name`, default `pgdba_observer`) with `LOGIN`, no password (set it with `\password`), and `CONNECTION LIMIT 5`. The server opens up to 5 connections, so the limit must be 5 times the number of server instances that share the role; a session refused by the limit gets an error that says so;
+- creates the role (`--name`, default `steward_observer`) with `LOGIN`, no password (set it with `\password`), and `CONNECTION LIMIT 5`. The server opens up to 5 connections, so the limit must be 5 times the number of server instances that share the role; a session refused by the limit gets an error that says so;
 - grants `CONNECT` on the current database;
 - grants `pg_read_all_stats`. Removing that line is the strict setting: PostgreSQL then hides the query texts and session details of other roles, and slow-query analysis is lost (see below);
 - grants `SELECT` on the existing sequences of every schema, and on the sequences that today's table owners create later, so that the sequence check of `analyze_db_health` can read `last_value`. A sequence is a counter, not table rows. It is one separate block; without it, the check reports `! <n> sequences not checked`. Run by a role that is not a superuser, as on a managed service, a grant that role may not give (a sequence, or the future sequences of an owner, that it has no right over) is skipped with a `NOTICE` naming it, and the rest of the script still runs;
 - sets `default_transaction_read_only = on` and `statement_timeout = '30s'` for the role. These are defaults a session can change, not protections;
-- with `--table schema.table`, repeatable, grants `USAGE` on the schema and `SELECT` on the whole table. Names are taken as the catalog writes them, case included. Column grants are not generated.
+- with `--table schema.table`, repeatable, grants `USAGE` on the schema and `SELECT` on the whole table. Names are taken as the catalog writes them, case included. Column grants are not generated. On a table under row-level security the grant is not enough: the role is created `NOBYPASSRLS`, so it reads only the rows a policy opens to it, and none when no policy applies to it. The script creates no policy, and the startup log still counts the table among those the role reads.
 
 It grants no write privilege of any kind.
 
@@ -440,7 +442,7 @@ Without `pg_read_all_stats`, `analyze_locks` still reports the pids, the locks a
 
 </details>
 
-After the first connection the server logs on stderr what the role reads, `role pgdba_observer: reads 0 of 42 tables and views`, with the first five names when it reads some. It warns when the role:
+After the first connection the server logs on stderr what the role reads, `role steward_observer: reads 0 of 42 tables and views`, with the first five names when it reads some. It warns when the role:
 
 - is a superuser, bypasses row-level security, or owns tables;
 - belongs to `pg_read_all_data` or to a powerful built-in role (`pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`, `pg_signal_backend`, `rds_superuser`, `azure_pg_admin`);
@@ -464,7 +466,7 @@ The server, in its own outputs:
 - in restricted mode, refuses the views and functions that return other sessions' query texts (`pg_stat_activity`, `pg_stat_statements`, `pg_stat_get_activity()`, …) in `execute_sql`, `explain_query` and the index tools;
 - in restricted mode, refuses a `SECURITY DEFINER` function that a statement names, even when the statement is only planned, and a function name written as a field, which PostgreSQL runs as a call ([Security model](#security-model)).
 
-**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-dba-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-02, on PostgreSQL 17.12, of 61 attempts: 6 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
+**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-steward-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-02, on PostgreSQL 17.12, of 61 attempts: 6 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
 
 ### What remains readable
 
@@ -494,7 +496,7 @@ For a table with sensitive columns, two choices.
    ```
 
    ```sh
-   postgres-dba-mcp role --table app.accounts_public > role.sql
+   postgres-steward-mcp role --table app.accounts_public > role.sql
    ```
 
    What that implies, checked on the test fixture:
@@ -534,7 +536,7 @@ Flags can come before or after the database URI, as `--name=value` or `--name va
 | `--allowed-origins` | none | HTTP transports: extra `Origin` values to accept (`scheme://host[:port]`, comma list) |
 | `--sse-host` | none | Alias of `--host` (crystaldba compatibility) |
 | `--sse-port` | none | Alias of `--port` (crystaldba compatibility) |
-| `--version` | | Print `postgres-dba-mcp <version>` and exit |
+| `--version` | | Print `postgres-steward-mcp <version>` and exit |
 
 Environment: `DATABASE_URI` (the connection string), plus the libpq variables the driver reads (`PGPASSWORD`, `PGPASSFILE`, `PGSERVICEFILE`, `PGSSLMODE`, and so on).
 
@@ -553,7 +555,7 @@ Tools belong to a group, which `--tools` can switch off.
 - `analyze_db_health` (health): check indexes, connections, vacuum and dead rows, sequences, replication, cache hit rates and constraints, and report the problems only.
 - `analyze_query_indexes` (index): recommend indexes for up to 10 given queries.
 - `analyze_workload_indexes` (index): recommend indexes for the frequent slow statements of `pg_stat_statements`. The workload query lines are shown with their literals and comments erased.
-- `analyze_locks` (locks): report the lock waits in progress of the current database, one row per blocked session and direct blocker, with the root of each chain, the lock and the durations. `waiting` is the age of the blocked statement, an upper bound on the wait, because PostgreSQL records no start time for a lock wait. It only reads; it never cancels or terminates a session. With nothing waiting it answers `-- no lock wait in progress`. A second table follows, under `-- open transactions, oldest first`: every session of the current database with an open transaction except the server's own (its role under its application name, `postgres-dba-mcp`), with its pid, user, application, state, transaction and query ages, wait event and query. Query texts in both tables have their literals and comments erased. Without `pg_read_all_stats` it still reports the pids and the locks, but the durations, states and query texts of other roles' sessions come back as `\N`, and their open transactions are counted, not listed.
+- `analyze_locks` (locks): report the lock waits in progress of the current database, one row per blocked session and direct blocker, with the root of each chain, the lock and the durations. `waiting` is the age of the blocked statement, an upper bound on the wait, because PostgreSQL records no start time for a lock wait. It only reads; it never cancels or terminates a session. With nothing waiting it answers `-- no lock wait in progress`. A second table follows, under `-- open transactions, oldest first`: every session of the current database with an open transaction except the server's own (its role under its application name, `postgres-steward-mcp`), with its pid, user, application, state, transaction and query ages, wait event and query. Query texts in both tables have their literals and comments erased. Without `pg_read_all_stats` it still reports the pids and the locks, but the durations, states and query texts of other roles' sessions come back as `\N`, and their open transactions are counted, not listed.
 
 Hypothetical indexes and the index tools need the `hypopg` extension; `get_top_queries` and `analyze_workload_indexes` need `pg_stat_statements` (also listed in `shared_preload_libraries`).
 
@@ -633,7 +635,7 @@ What restricted mode does not protect against:
 `--transport=streamable-http` serves MCP on `http://<host>:<port>/mcp`. `--transport=sse` serves the deprecated SSE endpoint on `/sse` for crystaldba clients. By default the server binds `127.0.0.1:8000`.
 
 ```sh
-postgres-dba-mcp --transport=streamable-http --port=8000 postgres://pgdba_ro@localhost:5432/pgdba
+postgres-steward-mcp --transport=streamable-http --port=8000 postgres://steward_ro@localhost:5432/app
 ```
 
 There is no authentication. The server therefore:
@@ -650,8 +652,8 @@ In Docker, the server must listen on all interfaces of the container, which need
 
 ```sh
 docker run --rm -p 127.0.0.1:8000:8000 \
-  -e DATABASE_URI=postgres://pgdba_ro:secret@host.docker.internal:5432/pgdba \
-  ghcr.io/a-lafon/postgres-dba-mcp:latest \
+  -e DATABASE_URI=postgres://steward_ro:secret@host.docker.internal:5432/app \
+  ghcr.io/a-lafon/postgres-steward-mcp:latest \
   --transport=streamable-http --host=0.0.0.0 --allow-remote --port=8000
 ```
 
@@ -661,7 +663,7 @@ On Linux, replace `host.docker.internal` by the address of the host on the bridg
 
 ## Coming from crystaldba/postgres-mcp 0.3.0
 
-[MIGRATION.md](MIGRATION.md) lists every difference you can observe.
+The nine tools of [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0 keep their names and parameters, and `analyze_locks` is a tenth. Switching is one line of client configuration. [MIGRATION.md](MIGRATION.md) lists every difference you can observe.
 
 ## Security policy and contributing
 

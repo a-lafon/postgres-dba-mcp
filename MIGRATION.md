@@ -2,7 +2,7 @@
 
 crystaldba/postgres-mcp's last commit is from August 2026, and its 0.3.0 no longer installs from PyPI ([#237](https://github.com/crystaldba/postgres-mcp/issues/237)).
 
-postgres-dba-mcp keeps the nine tool names and their parameters, so an MCP client configuration usually changes only in its `command`. Everything a user can observe that differs is listed below.
+Postgres Steward keeps the nine tool names and their parameters, so an MCP client configuration usually changes only in its `command`. Everything a user can observe that differs is listed below.
 
 Replace the existing server entry rather than adding this one next to it: both expose the same tool names, and a client that sees both may keep calling the old one.
 
@@ -12,7 +12,7 @@ To get the closest behavior to 0.3.0 for a development database, start the serve
 {
   "mcpServers": {
     "pg": {
-      "command": "postgres-dba-mcp",
+      "command": "postgres-steward-mcp",
       "args": ["--access-mode=unrestricted"],
       "env": { "DATABASE_URI": "${DATABASE_URI}" }
     }
@@ -24,7 +24,7 @@ Statements are still limited to one per call in that mode (see the first table).
 
 ## Server, modes and output
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | **Default access mode** is `unrestricted`. | The default is `restricted`. `--access-mode=unrestricted` restores the old behavior, and logs a warning at startup. | Pass `--access-mode=unrestricted` where you need writes, or better, keep `restricted` and use a read-only role. |
 | **Several statements per call** are accepted in both modes, and only the last result set is returned. | Exactly one statement per call in both modes. Several statements are refused: `ERROR: only one statement per call is allowed; send each statement in its own call` (restricted mode: `ERROR: restricted mode: only one statement per call is allowed`). | Send each statement in its own call. |
@@ -32,22 +32,22 @@ Statements are still limited to one per call in that mode (see the first table).
 | **Unknown or wrongly typed arguments** are handled by the SDK. | An unknown argument is refused: `ERROR: invalid arguments: unknown field "foo"`. | Remove arguments the tool does not have. |
 | **Results** are the Python `repr` of lists and dicts (`[{'id': 1, ...}]`, `Decimal('1.5')`, `datetime.datetime(...)`), with no bound on size. | Compact CSV with a header, `\N` for NULL, one record per line, and a footer such as `-- 12 rows, 38 ms`. Rows, bytes and cell length are bounded (`--max-rows`, `--max-bytes`, `--max-cell`), and a truncation is announced in the footer. A long cell (`bytea` included) is cut and ends with `…[+<n> chars]`, a `tsvector` is summarized as `[tsvector: <n> lexemes]` and a pgvector `vector` or `halfvec` as `[vector: <n> dims]`. | Read results as CSV. Refine the query when the footer says `truncated`. Select `col::text` to read a tsvector or a vector. |
 | **Restricted mode** parses with pglast and allows only the functions of an allowlist of 491 names (user-defined and extension functions are refused). Functions in `FROM` are not checked. It stops a call after a client-side timeout of 30 s. Unrestricted mode has no timeout. | Restricted mode checks one statement with libpg_query, against a function denylist checked on the whole statement: functions in `FROM`, subqueries, CTEs and arguments are checked too (the function-in-`FROM` bypass, CVE-2026-85620, is fixed). A function the denylist does not name is then resolved against `pg_proc`: `IMMUTABLE` and `STABLE` ones run, so PostGIS, pgvector and your own read-only functions work where 0.3.0 refused them, while a `VOLATILE` function the server does not ship is refused unless a review cleared it, and a `SECURITY DEFINER` one is refused whatever its volatility. `--allow-function` and `--deny-function` adjust both. The views and functions that return other sessions' query texts (`pg_stat_activity`, `pg_stat_statements`, …) are refused. The timeout is `statement_timeout`, enforced by the server in both modes (`--statement-timeout`, default 30 s). | Declare your own read-only functions `STABLE`, or pass `--allow-function`; review `--allow-function` / `--deny-function` if you relied on the old behavior. |
-| **Server name** is `postgres-mcp`, with no instructions. | The server name is `postgres-dba-mcp`, and the server sends instructions describing the output format. | Update scripts that match on the server name. |
+| **Server name** is `postgres-mcp`, with no instructions. | The server name is `postgres-steward-mcp`, and the server sends instructions describing the output format. | Update scripts that match on the server name. |
 | **Session state** survives between calls: advisory locks, `SET` values and hypothetical indexes stay on the pooled connection. A SQL error marks the pool invalid, and the next call rebuilds it. The server connects at startup. | Settings are transaction-local, and every connection is reset (`hypopg_reset()`, `DISCARD ALL`) when it returns to the pool. A SQL error does not rebuild the pool, and a dead connection is retried once. The first connection is opened by the first tool call, so the server starts when the database is down. Idle connections close after 5 minutes. | Do not rely on `SET` or advisory locks across calls. |
 | **Session settings** are not configured: no timeouts, and values follow the server and role defaults (time zone, date style). | Every transaction sets `TimeZone` to `UTC`, `DateStyle` to `ISO, YMD`, `IntervalStyle` to `postgres`, `bytea_output` to `hex`, `standard_conforming_strings` to `on` and `client_encoding` to `UTF8`, the last two so that the server reads a statement the way the restricted-mode parser did. | Expect UTC timestamps. |
 | **Connection failures** read `Connection attempt failed: <error>` with the password masked, and no connect timeout is set. | The error reads `ERROR: cannot connect to the database: ...` without the password, and an unreachable host fails after 10 s unless the URI sets `connect_timeout`. | None. |
-| No check of the database role. | After the first connection, a line `role <r>: reads <n> of <m> tables and views` is logged on stderr, and a warning when the role is a superuser, bypasses row-level security, owns tables, has a powerful built-in role or `pg_read_all_data`, belongs to another role than the statistics ones, can read tables granted to `PUBLIC`, or can execute `SECURITY DEFINER` functions, and when PostgreSQL is newer than 18, the newest version the function denylist was checked against. Skipped in unrestricted mode. `--require-observer` connects at startup and exits with code 1 when the role can read a user table or view. `postgres-dba-mcp role` prints the script of a role that reads no table, or only the tables named with `--table`. | Use a read-only role. |
+| No check of the database role. | After the first connection, a line `role <r>: reads <n> of <m> tables and views` is logged on stderr, and a warning when the role is a superuser, bypasses row-level security, owns tables, has a powerful built-in role or `pg_read_all_data`, belongs to another role than the statistics ones, can read tables granted to `PUBLIC`, or can execute `SECURITY DEFINER` functions, and when PostgreSQL is newer than 18, the newest version the function denylist was checked against. Skipped in unrestricted mode. `--require-observer` connects at startup and exits with code 1 when the role can read a user table or view. `postgres-steward-mcp role` prints the script of a role that reads no table, or only the tables named with `--table`. | Use a read-only role. |
 | No documented annotations. | Every tool carries a title and `readOnlyHint` / `destructiveHint` annotations. `destructiveHint` is true only for `execute_sql` in unrestricted mode. | None. |
 | No per-call log. | One stderr line per call: `call tool=<name> ms=<n> status=ok bytes=<n>` (or `status=error sqlstate=<code>`), never with the SQL text. | None. |
 | Tools cannot be switched off. | `--tools` enables groups (`schema`, `query`, `explain`, `stats`, `health`, `index`). Only enabled tools are listed. | Use `--tools=schema,health` for a smaller surface. |
 
 ## HTTP and Docker
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | **Transports** are `stdio` and `sse`. SSE binds `localhost` by default (`--sse-host`, `--sse-port`), with no check of the caller. | `--transport=sse` is kept but deprecated (a warning is logged). `streamable-http` is added, on `/mcp`. The default bind is `127.0.0.1`. `--sse-host` and `--sse-port` are accepted as aliases of `--host` and `--port`. Binding a non-loopback address requires `--allow-remote`. The `Host` and `Origin` headers are checked (403 on mismatch), and bodies are capped at 1 MiB. | Move clients to `streamable-http` when you can. Behind a different host port, add `--allowed-hosts=localhost:<host port>`. |
 | **Docker image** rewrites `localhost` in `DATABASE_URI` to `host.docker.internal` or `172.17.0.1` (found by ping), and appends `--sse-host=0.0.0.0` for SSE. | No rewriting. Use `host.docker.internal` (Docker Desktop), `--network=host` or the bridge address (Linux) in the URI. For HTTP in a container, pass `--host=0.0.0.0 --allow-remote` and publish the port on the host loopback. The image is distroless, non-root, with the binary as entrypoint. | Put the right host in the URI, and add the HTTP flags to your `docker run`. |
-| Packaged on PyPI and run with `uvx` or Docker. | One static binary per platform (Homebrew, install script, release archives; `go install` builds the WASM parser, about 300 MB at start, or the cgo parser with `CGO_ENABLED=1 go install -tags pgquery_cgo,netgo,osusergo` and a C compiler), and a Docker image on `ghcr.io/a-lafon/postgres-dba-mcp`. | Replace `uvx postgres-mcp` by `postgres-dba-mcp`. |
+| Packaged on PyPI and run with `uvx` or Docker. | One static binary per platform (Homebrew, install script, release archives; `go install` builds the WASM parser, about 300 MB at start, or the cgo parser with `CGO_ENABLED=1 go install -tags pgquery_cgo,netgo,osusergo` and a C compiler), and a Docker image on `ghcr.io/a-lafon/postgres-steward-mcp`. | Replace `uvx postgres-mcp` by `postgres-steward-mcp`. |
 
 ## New flags
 
@@ -55,7 +55,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 
 ## execute_sql
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | `sql` defaults to the string `all`, so a call without `sql` fails with a syntax error. | `sql` is required: `ERROR: invalid arguments: sql is required`. | None. |
 | No row limit. | New optional `max_rows` (default `--max-rows`, at most `--max-rows-limit`). Rows are read through a server-side cursor, never more than `max_rows` + 1. New optional `max_cell` (default `--max-cell`, at most `--max-cell-limit`) sets the longest cell. | Use `max_rows` or a `LIMIT`, and `max_cell` to read a long value. |
@@ -67,7 +67,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 
 ## list_schemas, list_objects, get_object_details
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | `list_schemas` returns `schema_name`, `schema_owner` and `schema_type` (`User Schema`, `System Schema`, `System Information Schema`), sorted by type name, so system schemas come first. | CSV columns `schema_name,owner,type,tables`. `type` is `user` or `system`, `tables` counts the tables of user schemas, user schemas come first, and `pg_toast` and temporary schemas are omitted. | Read `owner` and `type` instead of `schema_owner` and `schema_type`. |
 | `list_objects` reads `information_schema`. Tables come as `schema`, `name`, `type` (`BASE TABLE`); materialized views are not listed; sequences as `schema`, `name`, `data_type`; extensions as `name`, `version`, `relocatable` (boolean). An unknown schema returns `[]`. | Reads `pg_catalog`. Tables: `name,kind,rows,size` (`kind` is `table` or `partitioned (<n> partitions)`; partitions are not listed; `rows` is the planner estimate, written with a leading `~`, e.g. `~1.0k`). Views: `name,kind` (`view` or `materialized`). Sequences: `name,data_type,last_value,max_value,used`. Extensions: `name,version,schema,relocatable` (`yes` / `no`). An unknown schema is an error. `list_schemas` and `list_objects` (tables, views) start with a `-- <n> schema(s)/table(s)/view(s) not readable by <role>: <names>` line, before the CSV header, when the role lacks USAGE on a schema or SELECT on a table. | Adapt parsers to the new columns, skip a leading `--` line, and strip the `~` from `rows`. |
@@ -78,7 +78,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 
 ## explain_query
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | The plan is rendered as a tree: `→ Hash Join (Cost: 10.50..45.30) [Rows: 100]`, with filters cut at 100 characters and no index names. | A summary: a header (`Total cost 5512.34, estimated rows 20`), then the heaviest nodes (at most 5) with their share of cost or time, rows, index, relation, conditions, and warnings (sequential scan for few rows, bad estimate, sort on disk). | Read the summary. |
 | No way to get the Postgres plan text. | New parameter `verbose`: with `true`, the tool returns the Postgres TEXT plan, cut at `--max-bytes`. | Pass `verbose=true` when you need the raw plan. |
@@ -94,7 +94,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 
 ## get_top_queries
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | Reports the statements of every database of the cluster, with no filter. | Only the current database. The description says so. | None. |
 | `limit` applies to the time rankings only, and has no bounds. | `limit` (default 10) applies to every ranking and must be between 1 and 100: `ERROR: invalid limit <n>: must be between 1 and 100`. An invalid `sort_by` is `ERROR: invalid sort_by "<v>": use resources, total_time or mean_time`. | None. |
@@ -104,7 +104,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 
 ## analyze_db_health
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | Every check prints a line, healthy or not (`Invalid index check: ...`, `Duplicate index check: ...`, ...). | One section per selected check, in a fixed order, with `OK` or the problems only (`! ...`). Each kind of item is capped at 10, and the report stays within `--max-bytes`. | Read the sections. |
 | An invalid `health_type` returns `Invalid health types provided: ...` as a normal result. | `health_type` is trimmed and case-insensitive, and an invalid or empty token is `ERROR: invalid health_type "<input>": valid values are all, buffer, connection, constraint, index, replication, sequence, vacuum` with `isError`. Sections always appear in the fixed order. | None. |
@@ -116,10 +116,10 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 
 ## analyze_query_indexes and analyze_workload_indexes
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | The result is a Python dict (`summary`, `recommendations`, `query_impact`) with an internal `_langfuse_trace` by default. | A short text: a summary line, a CSV table `#,cost_change,size,ddl`, a `Per query:` line, the workload queries (literals and comments erased) and optional `Skipped:`, `<n> query text(s) hidden: grant pg_read_all_stats to <role> to analyze them` and time-budget lines. No trace. | Read the text. |
-| `method="llm"` calls OpenAI (`gpt-4o`) for one query. | `method` is still accepted (`dta`, `llm`), but `llm` is refused: `ERROR: method "llm" is not supported by postgres-dba-mcp; use "dta"`. There is no OpenAI dependency. | Use `method="dta"` or omit it. |
+| `method="llm"` calls OpenAI (`gpt-4o`) for one query. | `method` is still accepted (`dta`, `llm`), but `llm` is refused: `ERROR: method "llm" is not supported by postgres-steward-mcp; use "dta"`. There is no OpenAI dependency. | Use `method="dta"` or omit it. |
 | `max_index_size_mb` has no lower bound. | It must be at least 1. | None. |
 | The workload comes from `pg_stat_statements` for every database of the cluster, and a missing extension surfaces as a raw SQL error. | The workload is the current database, top-level statements only, with the same thresholds (at least 50 calls, mean time at least 5 ms, at most 100 statements). A missing `pg_stat_statements` or `hypopg` gives a clear error with the install hint. An empty workload is a normal result. | Install the extensions. |
 | Tables must have a manual `ANALYZE` (`last_analyze`). | `last_analyze` or `last_autoanalyze` is enough. | None. |
@@ -130,7 +130,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 
 ## analyze_locks
 
-| crystaldba 0.3.0 | postgres-dba-mcp | What to do |
+| crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | No equivalent: nothing reads `pg_locks`. | `analyze_locks` (group `locks`) is an addition, not a renamed tool: it reports the lock waits in progress, one row per blocked session and direct blocker, with the root of each chain. It takes no parameter, only reads, and answers `-- no lock wait in progress` when nothing is waiting. A second table lists the open transactions of the database, oldest first. | Nothing. Drop `locks` from `--tools` to keep the 0.3.0 tool set exactly. |
 
@@ -145,3 +145,30 @@ These change what a client of an earlier postgres-dba-mcp observes, whatever ser
 | `(expr).f` and `alias.f`, which PostgreSQL reads as `f(expr)` when there is no field `f`, are not checked: `SELECT (42::bigint).pg_try_advisory_lock` runs a denied function, `alias.ts_stat` runs SQL given as a string, and a `SECURITY DEFINER` function runs when written as a field. | Restricted mode looks such a name up in `pg_proc` and refuses it when it reaches a function callable with one argument that the denylist or the gate refuses: `ERROR: restricted mode: function pg_try_advisory_lock() is not allowed (written alias.pg_try_advisory_lock or (expr).pg_try_advisory_lock, it calls pg_try_advisory_lock(expr) when there is no column pg_try_advisory_lock; to read a column of that name, select it without a qualifier, from a subquery if needed)`. A statement with a qualified column pays one catalog query. | Select a column named like such a function without a table qualifier. |
 | `table_to_xml*`, `schema_to_xml*` and `database_to_xml*` run: `table_to_xml('pg_stat_activity'::regclass, true, false, '')` returns the query texts the refusal of `pg_stat_activity` keeps out. | Restricted mode refuses them like the rest of the denylist: `ERROR: restricted mode: function table_to_xml() is not allowed`. | Read the rows with `SELECT`, or pass `--allow-function` for the one you need. |
 | `get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show query texts as `pg_stat_statements` and `pg_stat_activity` return them. | In both modes, literals become `$n` placeholders and comments are removed (see [Query texts](README.md#query-texts)); a text cut inside a string or a comment ends at that token with `…`. `analyze_locks` adds a table of the open transactions, and the `pg-incident` and `pg-migration-review` skills read it instead of querying `pg_stat_activity`. | Update scripts that match on query texts or on the `analyze_locks` output. |
+
+## Coming from postgres-dba-mcp 0.4.x
+
+postgres-dba-mcp 0.4.x is Postgres Steward under its former name. Version 1.0.0 is the first under the new one. The tools, their parameters and the flags keep their names; what you install, type or match on changes:
+
+| postgres-dba-mcp 0.4.x | Postgres Steward 1.0.0 |
+|---|---|
+| npm package `postgres-dba-mcp` | `postgres-steward-mcp` (`npx -y postgres-steward-mcp`) |
+| Binary `postgres-dba-mcp` | `postgres-steward-mcp` |
+| Homebrew formula `a-lafon/tap/postgres-dba-mcp` | `a-lafon/tap/postgres-steward-mcp` |
+| Image `ghcr.io/a-lafon/postgres-dba-mcp` | `ghcr.io/a-lafon/postgres-steward-mcp` |
+| Go module `github.com/a-lafon/postgres-dba-mcp` | `github.com/a-lafon/postgres-steward-mcp` (`go install github.com/a-lafon/postgres-steward-mcp/cmd/postgres-steward-mcp@latest`) |
+| MCP registry name `io.github.a-lafon/postgres-dba-mcp` | `io.github.a-lafon/postgres-steward-mcp` |
+| Server name, `application_name` and log prefix `postgres-dba-mcp` | `postgres-steward-mcp`; the role audit is labelled `/* role audit of postgres-steward-mcp … */` in `pg_stat_statements`, and the server's cursor and prepared statement are `steward_cursor` and `steward_explain` |
+| Server entry written by `setup`: `postgres-dba` | `postgres-steward` |
+| Role printed by `role`: `pgdba_observer` | `steward_observer` |
+| `install.sh` variables `POSTGRES_DBA_MCP_INSTALL_DIR`, `POSTGRES_DBA_MCP_VERSION` | `POSTGRES_STEWARD_MCP_INSTALL_DIR`, `POSTGRES_STEWARD_MCP_VERSION`; the script installs 1.0.0 or later |
+
+To upgrade:
+
+1. Install `postgres-steward-mcp` (see [Install](README.md#install)), and remove the `postgres-dba-mcp` binary or formula you no longer use.
+2. Run `setup` again. It registers the entry `postgres-steward`, and replaces the skills it wrote under the former name, which it still recognizes by their `.postgres-dba-mcp` marker. It does not touch the `postgres-dba` entry: remove it with your client's own command, since both entries expose the same tool names (`claude mcp remove -s user postgres-dba`, `codex mcp remove postgres-dba`, `copilot mcp remove postgres-dba`, `gemini mcp remove -s user postgres-dba`).
+3. In an entry written by hand, replace `postgres-dba-mcp` by `postgres-steward-mcp` in `command` and `args`.
+4. An existing `pgdba_observer` role keeps working. To print its script again, pass `role --name pgdba_observer`.
+5. Update scripts and monitoring that match on the old server name, `application_name`, log prefix or role audit label.
+
+The behavior also changes after 0.4.3: see [Breaking changes of restricted mode after 0.4.3](#breaking-changes-of-restricted-mode-after-043), and the startup check of the role in [Server, modes and output](#server-modes-and-output) (the row "No check of the database role"), which now logs how many tables the role reads and warns about more rights.

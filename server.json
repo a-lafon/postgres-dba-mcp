@@ -1,17 +1,17 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.a-lafon/postgres-steward-mcp",
-  "title": "Postgres DBA MCP",
-  "description": "Bounded, read-only PostgreSQL access for AI assistants: ten DBA tools, compact CSV output",
+  "title": "Postgres Steward",
+  "description": "Postgres MCP server for production: read-only diagnosis, bounded results",
   "repository": {
     "url": "https://github.com/a-lafon/postgres-steward-mcp",
     "source": "github"
   },
-  "version": "0.4.3",
+  "version": "1.0.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/a-lafon/postgres-steward-mcp:0.4.3",
+      "identifier": "ghcr.io/a-lafon/postgres-steward-mcp:1.0.0",
       "transport": {
         "type": "stdio"
       },
