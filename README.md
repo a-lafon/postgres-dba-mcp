@@ -168,8 +168,11 @@ For any other client, `--print` checks the database and stores the password like
 
 ```
 $ npx -y postgres-dba-mcp setup --print postgres://pgdba_ro@db.example.com:5432/app
+Password:
 ✓ Connected to PostgreSQL 17.6 as pgdba_ro
 ✓ Role pgdba_ro can only read
+Store the password in ~/.pgpass? [Y/n]
+✓ Password stored in ~/.pgpass (readable by you only)
 ✓ Nothing registered. Add this entry to the MCP configuration of your client:
 {
   "mcpServers": {
@@ -188,7 +191,13 @@ $ npx -y postgres-dba-mcp setup --print postgres://pgdba_ro@db.example.com:5432/
 ✓ Skills: copy each directory of https://github.com/a-lafon/postgres-dba-mcp/tree/v0.5.0/skills into the skills directory of your client, if it reads Agent Skills
 ```
 
-With the Cursor CLI (`cursor-agent`), for example, put the entry in `~/.cursor/mcp.json`; `cursor-agent mcp list` then shows it. Without a password in the URI, the entry holds none: the server reads it from the pgpass file. With `--inline`, or if you decline the pgpass file, the password is in the printed entry.
+With the Cursor CLI (`cursor-agent`), for example, put the entry in `~/.cursor/mcp.json`; `cursor-agent mcp list` then shows it.
+
+Where the password is:
+
+- By default the printed entry holds no password: the server reads it from the pgpass file. Paste that form, above all into a file that is committed or shared, such as a project-level `.mcp.json`.
+- With `--inline`, or if you decline the pgpass file, the password is in the printed entry, in plain text, and `setup` says so. Keep that for a machine where the pgpass file cannot be used, never for a file you commit.
+- Either way, an agent that has a shell and runs as you can read the password: what it can then do is decided by the [role](#read-only-role), so give the server a role that can only read.
 
 `setup` takes a `postgres://` URI. For a service name, or a project-level `.mcp.json`, configure the client by hand as below.
 
