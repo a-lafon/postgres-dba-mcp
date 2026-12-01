@@ -16,7 +16,7 @@ try {
 // The variable tells setup to register this npm package (npx) rather than the path of a cached binary.
 const r = spawnSync(bin, process.argv.slice(2), {
   stdio: "inherit",
-  env: { ...process.env, POSTGRES_DBA_MCP_LAUNCHER: "npm" },
+  env: { ...process.env, POSTGRES_STEWARD_MCP_LAUNCHER: "npm" },
 });
 if (r.error) throw r.error;
 process.exit(r.status ?? 1);

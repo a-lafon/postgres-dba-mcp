@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	preparedName = "pgdba_explain"
+	preparedName = "steward_explain"
 	// cleanupTimeout bounds the cleanup statements, which run even when the call's context is done.
 	cleanupTimeout = 5 * time.Second
 )

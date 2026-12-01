@@ -5,7 +5,7 @@
 #
 # It downloads the archive for this OS and architecture, checks it against the
 # release's checksums.txt, and puts postgres-steward-mcp in
-# POSTGRES_DBA_MCP_INSTALL_DIR (default ~/.local/bin). POSTGRES_DBA_MCP_VERSION
+# POSTGRES_STEWARD_MCP_INSTALL_DIR (default ~/.local/bin). POSTGRES_STEWARD_MCP_VERSION
 # picks a release tag, such as v0.1.0 (default: the latest).
 #
 # A file fetched with curl or wget is not quarantined by macOS, so the unsigned
@@ -55,13 +55,13 @@ main() {
 	*) fail "no release for $(uname -m)" ;;
 	esac
 
-	version=${POSTGRES_DBA_MCP_VERSION:-latest}
+	version=${POSTGRES_STEWARD_MCP_VERSION:-latest}
 	if [ "$version" = latest ]; then
 		base=https://github.com/$repo/releases/latest/download
 	else
 		base=https://github.com/$repo/releases/download/$version
 	fi
-	dir=${POSTGRES_DBA_MCP_INSTALL_DIR:-$HOME/.local/bin}
+	dir=${POSTGRES_STEWARD_MCP_INSTALL_DIR:-$HOME/.local/bin}
 
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT

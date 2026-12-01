@@ -39,7 +39,7 @@ Asks for what is missing; run it again to update the server version and the skil
 
 Flags:
   --client          comma list of clients to configure: claude, codex, copilot, gemini (default: every one found)
-  --name            name of the server entry (default postgres-dba)
+  --name            name of the server entry (default postgres-steward)
   --password-stdin  read the password from standard input
   --inline          keep the password in the client configuration instead of the pgpass file
   --no-skills       register the server only, without the skills
@@ -48,7 +48,7 @@ Flags:
   -h, --help        print this help and exit
 `
 
-const defaultName = "postgres-dba"
+const defaultName = "postgres-steward"
 
 var validName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
@@ -451,7 +451,7 @@ func (s *session) say(mark, format string, args ...any) {
 // serverCommand returns the command the clients run: npx with this exact version when setup was started by the
 // npm launcher, so that the server and the skills installed with it stay the same version; this binary otherwise.
 func serverCommand(version string, getenv func(string) string) ([]string, error) {
-	if getenv("POSTGRES_DBA_MCP_LAUNCHER") == "npm" && version != "dev" {
+	if getenv("POSTGRES_STEWARD_MCP_LAUNCHER") == "npm" && version != "dev" {
 		cmd := []string{"npx", "-y", "postgres-steward-mcp@" + strings.TrimPrefix(version, "v")}
 		if runtime.GOOS == "windows" {
 			cmd = append([]string{"cmd", "/c"}, cmd...) // npx is a .cmd script there, which a client cannot start directly

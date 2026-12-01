@@ -249,9 +249,16 @@ func redact(text, dsn string) string {
 // nor a copy the user made under another name (cp -R copies the marker too).
 const marker = ".postgres-steward-mcp"
 
+// oldMarker is the marker that setup wrote under the project's former name, postgres-dba-mcp 0.4.x; a directory
+// carrying it is setup's too, so that upgrading replaces those skills instead of keeping them as the user's own.
+const oldMarker = ".postgres-dba-mcp"
+
 // ownedBySetup reports whether the directory name in dir is a skill that setup wrote there.
 func ownedBySetup(dir, name string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, name, marker))
+	if errors.Is(err, fs.ErrNotExist) {
+		b, err = os.ReadFile(filepath.Join(dir, name, oldMarker))
+	}
 	if err != nil {
 		return false
 	}

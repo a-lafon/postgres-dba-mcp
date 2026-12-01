@@ -224,14 +224,14 @@ func TestGenericPlan(t *testing.T) {
 		if err != nil || n == nil {
 			t.Fatalf("Explain: %v", err)
 		}
-		if c := scalar(t, ctx, tx, "SELECT count(*) FROM pg_prepared_statements WHERE name = 'pgdba_explain'"); c != 0 {
+		if c := scalar(t, ctx, tx, "SELECT count(*) FROM pg_prepared_statements WHERE name = 'steward_explain'"); c != 0 {
 			t.Fatal("prepared statement left behind")
 		}
 		// With hypothetical indexes too, and after a failing query.
 		if _, err := Explain(ctx, tx, "SELECT nme FROM events WHERE account_id = $1", eventsIdx, false); err == nil {
 			t.Fatal("expected an error")
 		}
-		if c := scalar(t, ctx, tx, "SELECT count(*) FROM pg_prepared_statements WHERE name = 'pgdba_explain'"); c != 0 {
+		if c := scalar(t, ctx, tx, "SELECT count(*) FROM pg_prepared_statements WHERE name = 'steward_explain'"); c != 0 {
 			t.Fatal("prepared statement left behind after an error")
 		}
 		if _, err := Explain(ctx, tx, "SELECT * FROM events WHERE account_id = $1", eventsIdx, false); err != nil {

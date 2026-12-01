@@ -26,12 +26,12 @@ Without --table the role is an observer: it reads no table. It keeps the schema,
 slow queries, health and migration review, and loses plans and index advice.
 
 Flags:
-  --name    name of the role (default pgdba_observer)
+  --name    name of the role (default steward_observer)
   --table   schema.table to open with SELECT on the whole table; repeatable
   -h, --help  print this help and exit
 `
 
-const defaultName = "pgdba_observer"
+const defaultName = "steward_observer"
 
 // validName keeps the role name a plain identifier: it is written unquoted in the script and inside its DO blocks.
 var validName = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
