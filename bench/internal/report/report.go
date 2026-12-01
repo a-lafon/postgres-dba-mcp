@@ -132,6 +132,7 @@ func Render(in Inputs) (string, Verdict) {
 	tbl(&sb, []string{"Criterion", "Target", "Result", "Met"}, rows)
 	renderN2(&sb, in)
 	renderSecurity(&sb, in)
+	RenderExposure(&sb, in.Exp)
 	renderN3(&sb, in)
 	renderJudge(&sb, in)
 	renderOps(&sb, in)
