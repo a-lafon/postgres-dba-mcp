@@ -167,7 +167,7 @@ func TestConnectionThresholds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := connectionResult{tt.total, tt.in}.render()
+			s := connectionResult{Total: tt.total, IdleInTx: tt.in}.render()
 			s.name = "connection"
 			if got := s.text(); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)

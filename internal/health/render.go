@@ -108,6 +108,14 @@ func (r indexResult) render() section {
 		s.items = append(s.items, item{"bloated", fmt.Sprintf("bloated: %s.%s on %s.%s, ~%s wasted of %s",
 			b.Schema, b.Name, b.Schema, b.Table, format.Size(b.Wasted), format.Size(b.Size))})
 	}
+	if r.Unreadable > 0 {
+		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: statistics hidden, grant SELECT on their tables to %s",
+			plural(r.Unreadable, "index", "indexes"), format.Size(bloatMinBytes), line(r.Role))})
+	}
+	if r.Unanalysed > 0 {
+		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: tables never analysed, run ANALYZE on them",
+			plural(r.Unanalysed, "index", "indexes"), format.Size(bloatMinBytes))})
+	}
 	if len(r.Unused) > 0 {
 		var total int64
 		for _, u := range r.Unused {
@@ -134,6 +142,10 @@ func (r connectionResult) render() section {
 	}
 	if r.IdleInTx > maxIdleInTx {
 		s.items = append(s.items, item{"idle in transaction", fmt.Sprintf("%s idle in transaction (threshold %s)", format.Approx(r.IdleInTx), format.Approx(maxIdleInTx))})
+	}
+	if r.Hidden > 0 {
+		s.items = append(s.items, item{"hidden sessions", fmt.Sprintf("%s of %s sessions hidden, idle in transaction not counted for them: grant pg_read_all_stats to %s to read their state",
+			format.Approx(r.Hidden), format.Approx(r.Total), line(r.Role))})
 	}
 	s.facts = fmt.Sprintf("cluster: %s total, %s idle in transaction", format.Approx(r.Total), format.Approx(r.IdleInTx))
 	return s
@@ -166,6 +178,10 @@ func (r sequenceResult) render() section {
 		}
 		s.items = append(s.items, item{"sequence", fmt.Sprintf("%s.%s (%s): %s used, %s left",
 			q.Schema, q.Name, what, format.Percent(q.Used), format.Approx(q.Left))})
+	}
+	if r.Unreadable > 0 {
+		s.items = append(s.items, item{"unreadable sequences", fmt.Sprintf("%s not checked: grant SELECT on the unreadable sequences to %s",
+			plural(r.Unreadable, "sequence", "sequences"), line(r.Role))})
 	}
 	if r.Readable == 0 {
 		s.facts = "no sequences"
@@ -251,4 +267,14 @@ func (r constraintResult) render() section {
 		s.items = append(s.items, item{"constraint", text + " is NOT VALID"})
 	}
 	return s
+}
+
+// line escapes a role name like a CSV field, without the trailing newline, so that it cannot forge a report line.
+func line(s string) string { return strings.TrimSuffix(format.CSVLine(s), "\n") }
+
+func plural(n int64, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return format.Approx(n) + " " + many
 }

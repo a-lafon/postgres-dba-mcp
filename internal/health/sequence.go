@@ -12,6 +12,9 @@ import (
 //go:embed sequences.sql
 var sequencesSQL string
 
+//go:embed sequences_unreadable.sql
+var sequencesUnreadableSQL string
+
 type sequenceUse struct {
 	Schema, Name, DataType            string
 	OwnerSchema, OwnerTable, OwnerCol string  // empty when the sequence has no owner
@@ -21,8 +24,10 @@ type sequenceUse struct {
 
 // sequenceResult is what the sequence check found.
 type sequenceResult struct {
-	Readable int           // sequences the role can read
-	Over     []sequenceUse // above seqThreshold, fewest values left first
+	Readable   int           // sequences the role can read
+	Over       []sequenceUse // above seqThreshold, fewest values left first
+	Unreadable int64         // sequences the role may not read
+	Role       string
 }
 
 func checkSequence(ctx context.Context, tx pgx.Tx) (result, error) {
@@ -40,6 +45,9 @@ func checkSequence(ctx context.Context, tx pgx.Tx) (result, error) {
 		return nil, fmt.Errorf("list sequences: %w", err)
 	}
 	res := sequenceResult{Readable: len(all)}
+	if err := tx.QueryRow(ctx, sequencesUnreadableSQL).Scan(&res.Unreadable, &res.Role); err != nil {
+		return nil, fmt.Errorf("count unreadable sequences: %w", err)
+	}
 	for _, s := range all {
 		if s.Used > seqThreshold {
 			res.Over = append(res.Over, s)
