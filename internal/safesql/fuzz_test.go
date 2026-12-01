@@ -23,7 +23,8 @@ func FuzzSafeSQL(f *testing.F) {
 		"SELECT interval $1 day to second, interval(3) $2",
 		"SELECT json_object('a' VALUE $1)",
 		"", "$", "$1", "'", "\\", "--", "/*", "SELECT $1::",
-		"$''$''", // erased naively, it reads $$1$$2: a dollar-quoted string
+		"$''$''",   // erased naively, it reads $$1$$2: a dollar-quoted string
+		"A\u00850", // one name for the lexer: splitting it at the Unicode space would leave the constant 0
 	} {
 		f.Add(sql)
 	}

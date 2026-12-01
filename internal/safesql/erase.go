@@ -77,7 +77,8 @@ func EraseLiterals(sql string) string {
 		last = t.End
 	}
 	// Past the last token there is only whitespace, or the unreadable rest already cut off.
-	out := strings.Join(strings.Fields(b.String()), " ")
+	// Only the whitespace of PostgreSQL's lexer separates tokens: a Unicode space such as U+0085 is part of a name.
+	out := strings.Join(strings.FieldsFunc(b.String(), func(r rune) bool { return strings.ContainsRune(" \t\n\r\f\v", r) }), " ")
 	if cut {
 		out += " …"
 	}
