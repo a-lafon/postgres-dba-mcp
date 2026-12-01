@@ -267,7 +267,7 @@ func TestTop10MatchesPgStatStatements(t *testing.T) {
 		if strings.Contains(q, "pg_stat_statements") {
 			continue // its own timings move between the two reads
 		}
-		if strings.Contains(q, "Role audit of postgres-dba-mcp") {
+		if strings.Contains(q, "role audit of postgres-dba-mcp") {
 			continue // the server's role audit runs in the background after the tool's first connection, so after its read
 		}
 		if total <= cutoff {
