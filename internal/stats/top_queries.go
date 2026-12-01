@@ -18,6 +18,7 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
 	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
 	"github.com/a-lafon/postgres-dba-mcp/internal/server"
 )
 
@@ -167,6 +168,10 @@ func getTopQueries(ctx context.Context, d statsDB, a args) (topQueries, error) {
 			cells := make([]format.Cell, len(raw))
 			for i, v := range raw {
 				cells[i] = bytes.Clone(v) // nil stays NULL
+			}
+			// The query text is the last column. Utility statements and comments reach it with their values.
+			if q := cells[len(cells)-1]; q != nil {
+				cells[len(cells)-1] = format.Cell(safesql.EraseLiterals(string(q)))
 			}
 			res.Rows = append(res.Rows, cells)
 		}

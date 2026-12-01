@@ -17,6 +17,7 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
 	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
 	"github.com/a-lafon/postgres-dba-mcp/internal/server"
 	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
 )
@@ -198,6 +199,53 @@ func TestMultiLineQueryCollapsed(t *testing.T) {
 	}
 }
 
+// pg_stat_statements keeps the literals of a utility statement and the comments of every statement: the tool
+// shows neither.
+func TestQueryTextsErased(t *testing.T) {
+	resetStats(t)
+	admin := connect(t, testpg.Admin(t))
+	ctx := context.Background()
+	if _, err := admin.Exec(ctx, "CREATE ROLE erase_it_role"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), testpg.Admin(t))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = c.Close(context.Background()) }()
+		if _, err := c.Exec(context.Background(), "DROP ROLE erase_it_role"); err != nil {
+			t.Error(err)
+		}
+	})
+	exec(t, testpg.Admin(t), 1, "ALTER ROLE erase_it_role PASSWORD 'erase-secret-password'")
+	exec(t, testpg.RO(t), 1, "SELECT 1 AS erase_marker /* user=erase-secret-comment */")
+
+	var raw string
+	if err := admin.QueryRow(ctx, "SELECT string_agg(query, ' ') FROM pg_stat_statements WHERE "+dbidFilter).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"erase-secret-password", "erase-secret-comment"} {
+		if !strings.Contains(raw, secret) {
+			t.Fatalf("pg_stat_statements does not keep %q, the test proves nothing:\n%s", secret, raw)
+		}
+	}
+	text, isErr := callTool(t, testpg.RO(t), map[string]any{"sort_by": "total_time", "limit": 100})
+	if isErr {
+		t.Fatal(text)
+	}
+	if strings.Contains(text, "erase-secret") {
+		t.Errorf("a literal or a comment reached the output:\n%s", text)
+	}
+	tb := parseOutput(t, text)
+	for _, want := range []string{"ALTER ROLE erase_it_role PASSWORD $1", "SELECT $1 AS erase_marker"} {
+		if tb.index(want) < 0 {
+			t.Errorf("%q not in\n%s", want, text)
+		}
+	}
+}
+
 func TestDefaultsAndNullShares(t *testing.T) {
 	workload(t)
 	text, isErr := callTool(t, testpg.RO(t), nil)
@@ -245,7 +293,7 @@ func TestTop10MatchesPgStatStatements(t *testing.T) {
 	}
 
 	rows, err := connect(t, testpg.Admin(t)).Query(context.Background(),
-		`SELECT regexp_replace(query, '\s+', ' ', 'g'), total_exec_time FROM pg_stat_statements WHERE `+dbidFilter+
+		`SELECT query, total_exec_time FROM pg_stat_statements WHERE `+dbidFilter+
 			` ORDER BY total_exec_time DESC LIMIT 10`)
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +322,7 @@ func TestTop10MatchesPgStatStatements(t *testing.T) {
 			continue // tie zone at the cutoff
 		}
 		checked++
-		if tb.index(format.Shorten(q, queryCap)) < 0 {
+		if tb.index(format.Shorten(safesql.EraseLiterals(q), queryCap)) < 0 {
 			t.Errorf("top 10 statement %q missing from tool output:\n%s", q, text)
 		}
 	}

@@ -13,14 +13,7 @@ The tools below come from one PostgreSQL MCP server, whatever name it is registe
 
 1. **List the statements** of the migration and the tables each one touches. Note whether the migration tool wraps them all in one transaction: `CREATE INDEX CONCURRENTLY` cannot run inside a transaction block.
 2. **Size the tables.** `get_object_details` on each table: rows, size, indexes. A statement that rewrites or scans a table of a few thousand rows is safe in practice; the same statement on a large, busy table is not.
-3. **What it would wait behind.** `analyze_locks`, and the oldest transactions:
-   ```sql
-   SELECT pid, state, now() - xact_start AS xact_age, left(query, 120) AS query
-   FROM pg_stat_activity
-   WHERE xact_start IS NOT NULL AND pid <> pg_backend_pid()
-   ORDER BY xact_start LIMIT 10;
-   ```
-   with `execute_sql`. A statement that needs an `ACCESS EXCLUSIVE` lock waits behind any open transaction that touched the table, and every query that arrives after it then queues behind it: a fast DDL can still stop the application.
+3. **What it would wait behind.** `analyze_locks` reports the lock waits in progress, then the open transactions of the database, oldest first, with their state, transaction age and query. A statement that needs an `ACCESS EXCLUSIVE` lock waits behind any open transaction that touched the table, and every query that arrives after it then queues behind it: a fast DDL can still stop the application.
 
 ## Known risks
 

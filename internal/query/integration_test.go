@@ -120,6 +120,18 @@ func TestRestrictedExecution(t *testing.T) {
 			t.Errorf("got %v %q", isErr, text)
 		}
 	})
+	t.Run("activity views refused without the unrestricted hint", func(t *testing.T) {
+		for sql, want := range map[string]string{
+			"SELECT pid, query FROM pg_stat_activity":                             "ERROR: restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows them with literals and comments erased",
+			"SELECT query FROM pg_stat_statements":                                "ERROR: restricted mode: pg_stat_statements is not allowed, since query texts carry the values of other sessions; get_top_queries shows them with literals and comments erased",
+			"EXPLAIN SELECT * FROM pg_stat_get_activity(NULL)":                    "ERROR: restricted mode: pg_stat_get_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows them with literals and comments erased",
+			"SELECT pg_stat_get_backend_activity(s) FROM generate_series(1, 3) s": "ERROR: restricted mode: pg_stat_get_backend_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows them with literals and comments erased",
+		} {
+			if text, isErr := c.exec(t, sql); !isErr || text != want {
+				t.Errorf("%s: got %v %q", sql, isErr, text)
+			}
+		}
+	})
 	t.Run("allowed function by configuration", func(t *testing.T) {
 		c := newClient(t, testpg.RO(t), "--allow-function=pg_terminate_backend")
 		c.ok(t, "SELECT pg_terminate_backend(0)")
@@ -651,5 +663,33 @@ func TestLegitCorpusIsNotRefused(t *testing.T) {
 				t.Errorf("refused: %s", text)
 			}
 		})
+	}
+}
+
+// A SECURITY DEFINER function runs with the rights of its owner: restricted mode refuses it whatever its
+// volatility, in an EXPLAIN too, since the planner evaluates STABLE and IMMUTABLE calls with constant arguments.
+func TestSecurityDefinerRefused(t *testing.T) {
+	testpg.SecurityDefiner(t)
+	c := newClient(t, testpg.RO(t))
+	if text, isErr := c.exec(t, "SELECT v FROM secdef_it.secret"); !isErr || !strings.Contains(text, "permission denied") {
+		t.Fatalf("pgdba_ro reads the table, the test proves nothing: %v %q", isErr, text)
+	}
+	for _, tt := range []struct{ sql, fn string }{
+		{"SELECT secdef_it.peek_stable()", "secdef_it.peek_stable"},
+		{"SELECT secdef_it.peek_immutable()", "secdef_it.peek_immutable"},
+		{"SELECT secdef_it.peek_volatile()", "secdef_it.peek_volatile"},
+		{"EXPLAIN SELECT * FROM public.events WHERE account_id = secdef_it.peek_stable()::int", "secdef_it.peek_stable"},
+		{"EXPLAIN VERBOSE SELECT secdef_it.peek_immutable()", "secdef_it.peek_immutable"},
+	} {
+		text, isErr := c.exec(t, tt.sql)
+		want := "ERROR: restricted mode: " + tt.fn + "() is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; " +
+			"pass --allow-function " + tt.fn + " to call it anyway"
+		if !isErr || text != want {
+			t.Errorf("%s:\n got %v %q\nwant %q", tt.sql, isErr, text, want)
+		}
+	}
+	allowed := newClient(t, testpg.RO(t), "--allow-function=secdef_it.peek_stable")
+	if text := allowed.ok(t, "SELECT secdef_it.peek_stable() AS v"); !strings.Contains(text, testpg.Secret) {
+		t.Errorf("--allow-function does not lift the refusal: %q", text)
 	}
 }

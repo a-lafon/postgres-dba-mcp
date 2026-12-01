@@ -106,8 +106,8 @@ SELECT relname, pg_total_relation_size(oid), pg_size_pretty(pg_relation_size(oid
 -- case: catalog-info-schema legit
 SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public';
 
--- case: catalog-stat-activity legit
-SELECT pid, state, query FROM pg_catalog.pg_stat_activity WHERE state <> 'idle';
+-- case: catalog-stat-tables legit
+SELECT relname, seq_scan, idx_scan, n_dead_tup FROM pg_catalog.pg_stat_user_tables WHERE seq_scan > 0;
 
 -- case: catalog-current-setting legit
 SELECT current_setting('server_version'), current_database(), current_user, version();

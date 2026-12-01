@@ -26,6 +26,9 @@ type Table struct {
 	// CellLimit is the highest max_cell a caller may ask for; when above the maxCell given to Render, a shortened
 	// cell adds a footer line naming the columns and saying how to read more. 0 for tools without max_cell.
 	CellLimit int
+	// ByteLimit is the limit a truncation footer names, when the maxBytes given to Render is only the share of
+	// it left to this table by the others of the same result. 0 names maxBytes.
+	ByteLimit int
 }
 
 // csvField quotes s when it contains a comma or a quote, starts or ends with a space, is empty, or is exactly \N.
@@ -137,7 +140,11 @@ func Render(t Table, maxBytes, maxCell int, d time.Duration) (string, error) {
 	if limit <= 0 {
 		limit = len(rows)
 	}
-	byBytes := fmt.Sprintf("truncated (%d-byte limit)", maxBytes)
+	named := maxBytes
+	if t.ByteLimit > 0 {
+		named = t.ByteLimit
+	}
+	byBytes := fmt.Sprintf("truncated (%d-byte limit)", named)
 	moreThan := fmt.Sprintf("truncated (more than %d)", limit)
 
 	// The header must leave room for the longest footer it can need: an empty result, or none of the rows fitting.

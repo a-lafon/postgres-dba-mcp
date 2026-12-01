@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
 )
 
 const (
@@ -87,7 +88,7 @@ func compose(res result, withHints, withQueries bool, rows int) string {
 				break
 			}
 			line(fmt.Sprintf("%s (calls %d, mean %s): %s", q.Label, q.Calls,
-				format.Duration(time.Duration(q.MeanMs*float64(time.Millisecond))), format.Shorten(strings.Join(strings.Fields(q.SQL), " "), queryCap)))
+				format.Duration(time.Duration(q.MeanMs*float64(time.Millisecond))), format.Shorten(safesql.EraseLiterals(q.SQL), queryCap)))
 		}
 	}
 	if len(res.Skipped) > 0 {
