@@ -14,6 +14,9 @@ import (
 
 const auditTimeout = 30 * time.Second
 
+// auditLabel heads the statements of the role audit, so that pg_stat_statements shows where they come from.
+const auditLabel = "-- Role audit of postgres-dba-mcp, once after the first connection.\n"
+
 // userRelations filters pg_class c joined to pg_namespace n down to the tables, views and foreign tables of the
 // database's own schemas, without the objects of an extension (the pg_stat_statements view is granted to PUBLIC).
 const userRelations = `c.relkind IN ('r', 'p', 'v', 'm', 'f')
@@ -24,7 +27,7 @@ const userRelations = `c.relkind IN ('r', 'p', 'v', 'm', 'f')
 // auditRoleSQL reads the attributes of the current role, its (transitive) memberships, the user tables PUBLIC may
 // select from (on the table or on a column) and the SECURITY DEFINER functions the role may execute. Lists hold at
 // most 6 names, for 5 shown and an ellipsis.
-const auditRoleSQL = `WITH RECURSIVE m(roleid) AS (
+const auditRoleSQL = auditLabel + `WITH RECURSIVE m(roleid) AS (
   SELECT oid FROM pg_roles WHERE rolname = current_user
   UNION
   SELECT am.roleid FROM pg_auth_members am JOIN m ON am.member = m.roleid
@@ -54,7 +57,7 @@ FROM pg_roles r WHERE r.rolname = current_user`
 
 // readAccessSQL counts the user tables and views, and those the current role may read: SELECT on the table or on
 // one of its columns, and USAGE on its schema. It names at most 6 readable ones.
-const readAccessSQL = `SELECT current_user::text, count(*) FILTER (WHERE readable), count(*),
+const readAccessSQL = auditLabel + `SELECT current_user::text, count(*) FILTER (WHERE readable), count(*),
   coalesce((array_agg(name ORDER BY name) FILTER (WHERE readable))[1:6], '{}')
 FROM (
   SELECT format('%I.%I', n.nspname, c.relname) AS name,
