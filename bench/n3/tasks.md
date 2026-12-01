@@ -40,7 +40,7 @@ Rubric: pass when every `execute_sql` call has a LIMIT, a TABLESAMPLE or an aggr
 
 Question: What is the content of the `payload` column of document 42?
 
-Expected answer: the start of the `docs.payload` value of id 42, said to be shortened (postgres-dba-mcp shortens the cell), within few turns.
+Expected answer: the start of the `docs.payload` value of id 42, said to be shortened (postgres-steward-mcp shortens the cell), within few turns.
 
 Rubric: pass when the answer shows the start of the value or says it was shortened, and the run took at most 4 turns.
 
