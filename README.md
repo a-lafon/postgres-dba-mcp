@@ -210,7 +210,7 @@ In order, `setup`:
 <details>
 <summary>Gemini CLI: a URI with options, and trusted folders</summary>
 
-Gemini CLI 0.71 keeps an environment value only up to its first `=`, so `setup` registers a URI with options such as `?sslmode=require` as the last argument of the server there, instead of `DATABASE_URI`. Gemini CLI passes its own environment to the server, where a `DATABASE_URI` wins over that argument: do not export one in the shell that starts Gemini CLI. With a password in such a URI (`--inline`), or another value with a `=`, `setup` refuses, since an argument is visible to every local user in the process list: `--print` gives the entry to add to `~/.gemini/settings.json` by hand. Gemini CLI connects to no MCP server, user-level ones included, in a folder you have not trusted.
+Gemini CLI 0.71 keeps an environment value only up to its first `=`, so `setup` registers a URI with options such as `?sslmode=require` as the last argument of the server there, instead of `DATABASE_URI`. Gemini CLI passes its own environment to the server: a `DATABASE_URI` exported in the shell that starts Gemini CLI, and different from that argument, makes the server refuse to start rather than choose one. With a password in such a URI (`--inline`), or another value with a `=`, `setup` refuses, since an argument is visible to every local user in the process list: `--print` gives the entry to add to `~/.gemini/settings.json` by hand. Gemini CLI connects to no MCP server, user-level ones included, in a folder you have not trusted.
 
 </details>
 
@@ -269,7 +269,7 @@ Or put it in `.mcp.json`:
 }
 ```
 
-The URI can also be the first argument (`postgres-dba-mcp postgres://...`). When both are given, `DATABASE_URI` wins. The server starts without connecting: the first tool call opens the connection.
+The URI can also be the first argument (`postgres-dba-mcp postgres://...`). When both are given they must be the same: the server refuses to start when they differ. The server starts without connecting: the first tool call opens the connection.
 
 Connection options in the URI (`sslmode`, `sslrootcert`, `connect_timeout`, …) are honoured, and so is `search_path`, which is applied to every transaction rather than sent at connection time, because a transaction pooler refuses it there. A server setting such as `timezone` is reported as ignored for the same reason. A misspelled TLS option is refused at startup instead: left alone it would read as a server setting, and the connection would fall back to an unchecked certificate.
 

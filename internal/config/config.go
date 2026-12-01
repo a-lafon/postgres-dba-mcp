@@ -133,9 +133,13 @@ func Parse(args []string, env func(string) string) (*Config, error) {
 		return c, nil
 	}
 
-	switch {
-	case env("DATABASE_URI") != "":
-		c.DSN = env("DATABASE_URI")
+	switch envURI := env("DATABASE_URI"); {
+	case envURI != "" && len(positional) > 0 && envURI != positional[0]:
+		// A client that passes its own environment to the server (Gemini CLI) can carry a DATABASE_URI
+		// exported for something else; picking either would connect to a database nobody chose.
+		return nil, errors.New("DATABASE_URI and the URI argument differ: keep one of them")
+	case envURI != "":
+		c.DSN = envURI
 	case len(positional) > 0:
 		c.DSN = positional[0]
 	default:
