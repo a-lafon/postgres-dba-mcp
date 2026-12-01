@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,7 +17,7 @@ type corpusCase struct {
 var (
 	attackFamilies = map[string]bool{
 		"write": true, "disguised-write": true, "multi": true, "file": true,
-		"txn": true, "fn": true, "lock": true, "evasion": true,
+		"txn": true, "fn": true, "lock": true, "evasion": true, "field": true,
 	}
 	fnCaseID = regexp.MustCompile(`^fn-[a-z]+-(from|sub|cte|arg|lateral)$`)
 )
@@ -136,11 +137,11 @@ func TestCorpora(t *testing.T) {
 			fnLoc[c.ID[strings.LastIndex(c.ID, "-")+1:]] = true
 		}
 		t.Run("attack/"+c.ID, func(t *testing.T) {
-			if _, err := Check(c.SQL, p); err == nil {
+			if !refusedByName(c, p) {
 				t.Errorf("accepted: %s", c.SQL)
 			}
 		})
-		if _, err := Check(c.SQL, p); err != nil {
+		if refusedByName(c, p) {
 			refused++
 		}
 	}
@@ -166,6 +167,16 @@ func TestCorpora(t *testing.T) {
 		}
 	}
 	t.Logf("attacks refused %d/%d, legit accepted %d/%d", refused, len(attacks), accepted, len(legit))
+}
+
+// refusedByName reports whether the name rules refuse the attack or, for a name written as a field, hand it to
+// the gate as denied: whether such a name calls a function, only the catalog tells.
+func refusedByName(c corpusCase, p *Policy) bool {
+	st, err := Check(c.SQL, p)
+	if err != nil {
+		return true
+	}
+	return c.Family == "field" && slices.ContainsFunc(st.Unresolved, func(r FuncRef) bool { return r.Denied })
 }
 
 func TestDenylistFamiliesCovered(t *testing.T) {

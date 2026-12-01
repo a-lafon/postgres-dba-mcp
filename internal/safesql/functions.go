@@ -61,3 +61,50 @@ func funcCalls(n any) []call {
 	sort.SliceStable(calls, func(i, j int) bool { return calls[i].loc < calls[j].loc })
 	return calls
 }
+
+// implicitCalls returns the names PostgreSQL may read as the call of a function with one argument: every field of a
+// field selection, (expr).f, and the last name of a qualified column reference, alias.f. When expr or alias has no
+// field f, PostgreSQL calls f(expr), or f(alias) with the row of a table or the value of a function in FROM. Most
+// such names are columns, which only the catalog tells apart. They come in source order, then by name.
+func implicitCalls(n any) []call {
+	var calls []call
+	add := func(f any, loc float64) {
+		if k, s := node(f); k == "String" {
+			v, _ := s["sval"].(string)
+			calls = append(calls, call{name: strings.ToLower(v), rawName: v, full: v, loc: loc})
+		}
+	}
+	walk(n, func(key string, body map[string]any) {
+		switch key {
+		case "A_Indirection": // every field: in (x).f.g, f(x) is a value whose field g may be g(f(x))
+			loc := firstLocation(body["arg"])
+			fields, _ := body["indirection"].([]any)
+			for _, f := range fields {
+				add(f, loc)
+			}
+		case "ColumnRef": // a.b, s.a.b: only the last name can be a function
+			if fields, _ := body["fields"].([]any); len(fields) > 1 {
+				loc, _ := body["location"].(float64)
+				add(fields[len(fields)-1], loc)
+			}
+		}
+	})
+	sort.SliceStable(calls, func(i, j int) bool {
+		if calls[i].loc != calls[j].loc {
+			return calls[i].loc < calls[j].loc
+		}
+		return calls[i].rawName < calls[j].rawName
+	})
+	return calls
+}
+
+// firstLocation returns the smallest location under n: an A_Indirection has none of its own.
+func firstLocation(n any) float64 {
+	first := -1.0
+	walk(n, func(_ string, body map[string]any) {
+		if l, ok := body["location"].(float64); ok && l >= 0 && (first < 0 || l < first) {
+			first = l
+		}
+	})
+	return first
+}

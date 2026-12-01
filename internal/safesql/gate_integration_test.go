@@ -39,6 +39,11 @@ func TestGate(t *testing.T) {
 		`CREATE FUNCTION gate_off_path.gate_hidden() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
 		`CREATE FUNCTION gate_path.gate_definer() RETURNS int LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT 1'`,
 		`CREATE FUNCTION gate_path.gate_definer_volatile() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'`,
+		// Names written as fields: (expr).f calls f(expr) when there is no field f.
+		`CREATE FUNCTION gate_path.gate_field(t text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT t'`,
+		`CREATE FUNCTION gate_path.gate_field_defaults(a text, b int DEFAULT 1, c int DEFAULT 2) RETURNS text LANGUAGE sql AS 'SELECT a'`,
+		`CREATE FUNCTION gate_path.gate_field_variadic(VARIADIC a text[]) RETURNS text LANGUAGE sql AS 'SELECT a[1]'`,
+		`CREATE FUNCTION gate_path.gate_field_two(a text, b int) RETURNS text LANGUAGE sql AS 'SELECT a'`,
 	}
 	drop := func() {
 		for _, s := range []string{
@@ -82,6 +87,17 @@ func TestGate(t *testing.T) {
 		{name: "security definer, only planned", sql: "SELECT gate_definer()", planned: true, wantErr: "gate_definer() is SECURITY DEFINER"},
 		{name: "volatile security definer gets the definer refusal", sql: "SELECT gate_definer_volatile()", wantErr: "gate_definer_volatile() is SECURITY DEFINER"},
 		{name: "user allow wins over the definer refusal", sql: "SELECT gate_definer()", allow: []string{"gate_definer"}},
+		{name: "denied built-in written as a field", sql: "SELECT (42::bigint).pg_try_advisory_lock", wantErr: "function pg_try_advisory_lock() is not allowed (written alias.pg_try_advisory_lock"},
+		{name: "denied built-in, any field of a chain", sql: "SELECT (42::bigint).pg_try_advisory_lock.text", wantErr: "function pg_try_advisory_lock() is not allowed"},
+		{name: "denied built-in as the field of an alias", sql: "SELECT x.ts_stat FROM upper('select 1') AS x", wantErr: "function ts_stat() is not allowed"},
+		{name: "denied built-in written as a field, only planned", sql: "SELECT (42::bigint).pg_try_advisory_lock", planned: true, wantErr: "function pg_try_advisory_lock() is not allowed"},
+		{name: "a column named like a denied pattern reaches no function", sql: "SELECT l.http_status FROM (VALUES (200)) AS l(http_status)"},
+		{name: "qualified columns of the catalog", sql: "SELECT c.oid, c.relname, (c).relkind FROM pg_class c"},
+		{name: "security definer written as a field", sql: "SELECT ('a'::text).gate_field", wantErr: "gate_field() is SECURITY DEFINER"},
+		{name: "one argument and two defaults", sql: "SELECT x.gate_field_defaults FROM upper('a') AS x", wantErr: "gate_field_defaults() is VOLATILE"},
+		{name: "variadic", sql: "SELECT ('a'::text).gate_field_variadic", wantErr: "gate_field_variadic() is VOLATILE"},
+		{name: "two arguments cannot be a field", sql: "SELECT x.gate_field_two FROM upper('a') AS x"},
+		{name: "user allow wins over a field", sql: "SELECT ('a'::text).gate_field", allow: []string{"gate_field"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
