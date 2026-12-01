@@ -194,6 +194,9 @@ Four agent skills, in [`skills/`](skills), each a `SKILL.md` that the client loa
 
 [`setup`](#setup) does what follows for you.
 
+<details>
+<summary>Register the server with Claude Code by hand: command, <code>.mcp.json</code>, connection options, Docker</summary>
+
 Register the server with the database URI in its environment:
 
 ```sh
@@ -237,9 +240,14 @@ Through Docker, `localhost` inside the container is the container itself, and th
 }
 ```
 
+</details>
+
 ## Quick start with Codex
 
 [`setup`](#setup) does what follows for you.
+
+<details>
+<summary>Register the server with Codex by hand: command, <code>config.toml</code>, timeout</summary>
 
 Register the server with the database URI in its environment:
 
@@ -257,9 +265,14 @@ env = { DATABASE_URI = "postgres://pgdba_ro:secret@localhost:5432/pgdba" }
 
 Codex stops waiting for a tool after `tool_timeout_sec` (60 s by default). If you raise `--statement-timeout` above that, raise `tool_timeout_sec` in the same entry too.
 
+</details>
+
 ## Several databases
 
 One process serves one database. To use several, add one server entry per database (with [`setup`](#setup), run it once per database with `--name`). Each entry gets its own tools, so you can write permission rules per server. Use a read-only role everywhere, and `--access-mode=unrestricted` only where writes are intended.
+
+<details>
+<summary>Two entries, and permission rules per entry</summary>
 
 ```json
 {
@@ -288,9 +301,14 @@ In Claude Code, permission rules name the server, so the two entries above can b
 }
 ```
 
+</details>
+
 ## Credentials outside the URI
 
 You do not have to put the password in the URI or in `.mcp.json`. The driver (pgx) reads the standard libpq sources itself; this server adds no option for them.
+
+<details>
+<summary>pgpass file, <code>PGPASSWORD</code>, service file</summary>
 
 A URI without a password, with the password read from `~/.pgpass` (or the file named by `PGPASSFILE`) or from `PGPASSWORD`:
 
@@ -316,6 +334,8 @@ sslmode=verify-full
 ```
 
 The password never appears in the server's log: the startup line shows `user@host:port/db` only.
+
+</details>
 
 ## Read-only role
 
@@ -347,7 +367,12 @@ It grants no write privilege of any kind.
 
 When a tool hits SQLSTATE 42501 on a table, the error adds the `GRANT SELECT ON <table> TO <role>` that would open it, and says that the rows of that table would then be sent to the model provider.
 
+<details>
+<summary>What the tools report without <code>pg_read_all_stats</code></summary>
+
 Without `pg_read_all_stats`, `analyze_locks` still reports the pids, the locks and the chains, but the waits, states, transaction ages and query texts of other roles' sessions come back as `\N` and it says so in a `-- session details hidden: grant pg_read_all_stats to <role> …` line. From PostgreSQL 15 on, a `NOINHERIT` member of `pg_read_all_stats` reads nothing either, and is reported the same way; PostgreSQL 14 grants it on membership alone. Either way the line appears only when the report really hides something. In the same case, the open transactions that `analyze_locks` lists leave out the sessions of other roles and count them in a `-- <n> sessions of other roles not listed: grant pg_read_all_stats to <role> …` line, `analyze_db_health` reports the sessions whose state it cannot read instead of counting them as not idle in transaction, and `analyze_workload_indexes` counts the statement texts it cannot read instead of trying to plan them.
+
+</details>
 
 After the first connection the server logs on stderr what the role reads, `role pgdba_observer: reads 0 of 42 tables and views`, with the first five names when it reads some. It warns when the role:
 
@@ -419,6 +444,9 @@ For a table with sensitive columns, two choices.
 
 Flags can come before or after the database URI, as `--name=value` or `--name value`.
 
+<details>
+<summary>Every flag and environment variable</summary>
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `--access-mode` | `restricted` | `restricted` (read-only, with the SQL checks) or `unrestricted` (`execute_sql` can modify the database) |
@@ -444,6 +472,8 @@ Flags can come before or after the database URI, as `--name=value` or `--name va
 
 Environment: `DATABASE_URI` (the connection string), plus the libpq variables the driver reads (`PGPASSWORD`, `PGPASSFILE`, `PGSERVICEFILE`, `PGSSLMODE`, and so on).
 
+</details>
+
 ## Tools
 
 Tools belong to a group, which `--tools` can switch off.
@@ -465,6 +495,9 @@ Hypothetical indexes and the index tools need the `hypopg` extension; `get_top_q
 
 Tools return plain text, never structured JSON.
 
+<details>
+<summary>Tables, NULL, cut cells, footers, errors, with an example</summary>
+
 - Tables are CSV with a header row. A field is quoted when it contains a comma or a double quote, has a leading or trailing space, or is empty.
 - `NULL` is written `\N`. Newlines, carriage returns and tabs inside a value are written `\n`, `\r` and `\t`, so every record is one line.
 - A cell longer than `--max-cell` characters is cut and ends with `…[+<n> chars]`; this includes `bytea` values (hex text). `execute_sql` accepts `max_cell` (default `--max-cell`, at most `--max-cell-limit`) and, when a cell is shortened, adds a footer line such as `-- 1 cell shortened (txt); pass max_cell (up to 10000) to read more`.
@@ -483,6 +516,8 @@ id,name,created_at
 2,account-2,2026-03-02 10:14:00+00
 -- 2 rows, 4 ms
 ```
+
+</details>
 
 ## Query texts
 
@@ -541,6 +576,9 @@ There is no authentication. The server therefore:
 - refuses a request whose `Origin` header is not `http://localhost:<port>`, `http://127.0.0.1:<port>`, `http://[::1]:<port>` or an `--allowed-origins` entry (403). Requests without `Origin` (native clients) pass;
 - caps request bodies at 1 MiB.
 
+<details>
+<summary>In Docker</summary>
+
 In Docker, the server must listen on all interfaces of the container, which needs `--host=0.0.0.0 --allow-remote`. Publish the port on the host loopback only, since anyone who can reach the port can use the database with this role:
 
 ```sh
@@ -551,6 +589,8 @@ docker run --rm -p 127.0.0.1:8000:8000 \
 ```
 
 On Linux, replace `host.docker.internal` by the address of the host on the bridge network, or run with `--network=host`. The `Host` header the client sends contains the host port, so the published host port must equal `--port` (`-p 8000:8000`). With a different mapping, such as `-p 9000:8000`, add `--allowed-hosts=localhost:9000`.
+
+</details>
 
 ## Coming from crystaldba/postgres-mcp 0.3.0
 
