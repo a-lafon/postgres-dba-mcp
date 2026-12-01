@@ -59,7 +59,14 @@ func EraseLiterals(sql string) string {
 		switch {
 		case literalKinds[t.Kind]:
 			b.WriteString(sql[last:t.Start])
+			// A placeholder glued to "$" or to a name would read as another token: $$1$$ is a string.
+			if out := b.String(); out != "" && glues(out[len(out)-1]) {
+				b.WriteByte(' ')
+			}
 			b.WriteString("$" + strconv.Itoa(next))
+			if t.End < len(sql) && glues(sql[t.End]) {
+				b.WriteByte(' ')
+			}
 			next++
 		case t.Kind == "C_COMMENT" || t.Kind == "SQL_COMMENT":
 			b.WriteString(sql[last:t.Start])
@@ -75,4 +82,10 @@ func EraseLiterals(sql string) string {
 		out += " …"
 	}
 	return out
+}
+
+// glues reports whether c, next to a placeholder, would join it into one token: "$", or a character of a name
+// or of a number.
+func glues(c byte) bool {
+	return c == '$' || c == '_' || c >= 0x80 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
