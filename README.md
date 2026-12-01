@@ -75,7 +75,10 @@ One command checks the database, registers the server with Claude Code, Codex, C
 npx -y postgres-dba-mcp setup
 ```
 
-[Setup](#setup) says what it asks and what it writes. To install the server only, by hand, read on.
+[Setup](#setup) says what it asks and what it writes.
+
+<details>
+<summary>Install the server only: npm, Homebrew, install script, Docker, release archive or Go</summary>
 
 With npm (Node.js 18 or later; macOS, Linux and Windows on amd64, macOS and Linux also on arm64), there is nothing to install: `npx` downloads the binary of your platform and runs it.
 
@@ -113,6 +116,8 @@ The Linux binaries and the image parse SQL with the native PostgreSQL parser (ab
 
 Check the install with `postgres-dba-mcp --version`. When the shell does not find it, `~/.local/bin` is not on your `PATH`: add it, or register the server with the full path.
 
+</details>
+
 ## Setup
 
 `setup` configures the server for you, in Claude Code, Codex, GitHub Copilot CLI and Gemini CLI, and asks only for what it cannot guess:
@@ -134,19 +139,7 @@ Install the 4 DBA skills? [Y/n]
 ✓ Done. Restart Claude Code and Codex, then ask: "which queries cost the most on this database?"
 ```
 
-In order, it:
-
-1. connects to the database and checks the role, before writing anything: a wrong password or a refused option stops it there. It warns when the role can write to a table or create objects, when it is a superuser or holds a powerful built-in role, and when `pg_stat_statements` or `hypopg` is missing (some tools and skill steps then do not work);
-2. configures every client whose command is on the `PATH` (`claude`, `codex`, `copilot`, `gemini`);
-3. stores the password in the [pgpass file](#credentials-outside-the-uri) (`~/.pgpass`, `%APPDATA%\postgresql\pgpass.conf` on Windows, or `PGPASSFILE`), readable by you only, and checks that the server connects without a password in its URI. The client configurations then hold the URI without the password. The line goes first in the file, since the first matching line wins; a password given as `?password=` is moved there too, and a `PGPASSFILE` set when you run `setup` is recorded in the entry, because a client started from a desktop or an IDE does not inherit it;
-4. registers the server through each client's own command (`claude mcp add -s user`, `codex mcp add`, `copilot mcp add`, `gemini mcp add -s user`). Started with `npx`, it registers `npx -y postgres-dba-mcp@<this version>`, so that the server and the skills stay the same version; started from an installed binary, it registers that binary's path;
-5. copies the [skills](#skills) into `~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills` and `~/.gemini/skills` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `COPILOT_HOME` move the first three; `GEMINI_CLI_HOME` stands for `~` in the last). It never replaces a skill directory of the same name that it did not write.
-
-Gemini CLI 0.71 keeps an environment value only up to its first `=`, so `setup` registers a URI with options such as `?sslmode=require` as the last argument of the server there, instead of `DATABASE_URI`. Gemini CLI passes its own environment to the server, where a `DATABASE_URI` wins over that argument: do not export one in the shell that starts Gemini CLI. With a password in such a URI (`--inline`), or another value with a `=`, `setup` refuses, since an argument is visible to every local user in the process list: `--print` gives the entry to add to `~/.gemini/settings.json` by hand. Gemini CLI connects to no MCP server, user-level ones included, in a folder you have not trusted.
-
 Running it again updates the server entry, the version and the skills. For several databases, run it once per database with its own `--name`; the skills are shared.
-
-The pgpass file keeps the password out of the client configurations, which are easy to commit, back up or show on screen. It does not hide the password from an agent that has a shell and runs as you: against that, the barrier is a [read-only role](#read-only-role).
 
 | Flag | |
 |---|---|
@@ -158,11 +151,13 @@ The pgpass file keeps the password out of the client configurations, which are e
 | `--print` | register nothing: print the server entry and where the skills are, for any other client |
 | `--yes` | accept every default without asking |
 
-Without a terminal, `setup` asks nothing: pass the URI as an argument, and the password in it or with `--password-stdin`:
+Where the password is:
 
-```sh
-printf '%s' "$PGPASSWORD" | npx -y postgres-dba-mcp setup --yes --password-stdin postgres://pgdba_ro@db.example.com:5432/app
-```
+- By default the client configurations, and the entry that `--print` prints, hold no password: the server reads it from the [pgpass file](#credentials-outside-the-uri), readable by you only. Keep that form, above all in a file that is committed or shared, such as a project-level `.mcp.json`.
+- With `--inline`, or if you decline the pgpass file, the password is in the configuration or the printed entry, in plain text, and `setup` says so. Keep that for a machine where the pgpass file cannot be used, never for a file you commit.
+- Either way, an agent that has a shell and runs as you can read the password: what it can then do is decided by the [role](#read-only-role), so give the server a role that can only read.
+
+### Any other client
 
 For any other client, `--print` checks the database and stores the password like a normal run, then registers nothing and prints the entry instead, in the `mcpServers` form that most clients read (VS Code names the key `servers`):
 
@@ -193,11 +188,38 @@ Store the password in ~/.pgpass? [Y/n]
 
 With the Cursor CLI (`cursor-agent`), for example, put the entry in `~/.cursor/mcp.json`; `cursor-agent mcp list` then shows it.
 
-Where the password is:
+### Details
 
-- By default the printed entry holds no password: the server reads it from the pgpass file. Paste that form, above all into a file that is committed or shared, such as a project-level `.mcp.json`.
-- With `--inline`, or if you decline the pgpass file, the password is in the printed entry, in plain text, and `setup` says so. Keep that for a machine where the pgpass file cannot be used, never for a file you commit.
-- Either way, an agent that has a shell and runs as you can read the password: what it can then do is decided by the [role](#read-only-role), so give the server a role that can only read.
+<details>
+<summary>What <code>setup</code> does, step by step</summary>
+
+In order, `setup`:
+
+1. connects to the database and checks the role, before writing anything: a wrong password or a refused option stops it there. It warns when the role can write to a table or create objects, when it is a superuser or holds a powerful built-in role, and when `pg_stat_statements` or `hypopg` is missing (some tools and skill steps then do not work);
+2. configures every client whose command is on the `PATH` (`claude`, `codex`, `copilot`, `gemini`);
+3. stores the password in the [pgpass file](#credentials-outside-the-uri) (`~/.pgpass`, `%APPDATA%\postgresql\pgpass.conf` on Windows, or `PGPASSFILE`), readable by you only, and checks that the server connects without a password in its URI. The client configurations then hold the URI without the password. The line goes first in the file, since the first matching line wins; a password given as `?password=` is moved there too, and a `PGPASSFILE` set when you run `setup` is recorded in the entry, because a client started from a desktop or an IDE does not inherit it;
+4. registers the server through each client's own command (`claude mcp add -s user`, `codex mcp add`, `copilot mcp add`, `gemini mcp add -s user`). Started with `npx`, it registers `npx -y postgres-dba-mcp@<this version>`, so that the server and the skills stay the same version; started from an installed binary, it registers that binary's path;
+5. copies the [skills](#skills) into `~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills` and `~/.gemini/skills` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `COPILOT_HOME` move the first three; `GEMINI_CLI_HOME` stands for `~` in the last). It never replaces a skill directory of the same name that it did not write.
+
+</details>
+
+<details>
+<summary>Gemini CLI: a URI with options, and trusted folders</summary>
+
+Gemini CLI 0.71 keeps an environment value only up to its first `=`, so `setup` registers a URI with options such as `?sslmode=require` as the last argument of the server there, instead of `DATABASE_URI`. Gemini CLI passes its own environment to the server, where a `DATABASE_URI` wins over that argument: do not export one in the shell that starts Gemini CLI. With a password in such a URI (`--inline`), or another value with a `=`, `setup` refuses, since an argument is visible to every local user in the process list: `--print` gives the entry to add to `~/.gemini/settings.json` by hand. Gemini CLI connects to no MCP server, user-level ones included, in a folder you have not trusted.
+
+</details>
+
+<details>
+<summary>Without a terminal</summary>
+
+Without a terminal, `setup` asks nothing: pass the URI as an argument, and the password in it or with `--password-stdin`:
+
+```sh
+printf '%s' "$PGPASSWORD" | npx -y postgres-dba-mcp setup --yes --password-stdin postgres://pgdba_ro@db.example.com:5432/app
+```
+
+</details>
 
 `setup` takes a `postgres://` URI. For a service name, or a project-level `.mcp.json`, configure the client by hand as below.
 
