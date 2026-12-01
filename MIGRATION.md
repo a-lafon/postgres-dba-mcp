@@ -154,7 +154,7 @@ postgres-dba-mcp 0.4.x is Postgres Steward under its former name. Version 1.0.0 
 |---|---|
 | npm package `postgres-dba-mcp` | `postgres-steward-mcp` (`npx -y postgres-steward-mcp`) |
 | Binary `postgres-dba-mcp` | `postgres-steward-mcp` |
-| Homebrew formula `a-lafon/tap/postgres-dba-mcp` | `a-lafon/tap/postgres-steward-mcp` |
+| Homebrew cask `a-lafon/tap/postgres-dba-mcp` | `a-lafon/tap/postgres-steward-mcp` |
 | Image `ghcr.io/a-lafon/postgres-dba-mcp` | `ghcr.io/a-lafon/postgres-steward-mcp` |
 | Go module `github.com/a-lafon/postgres-dba-mcp` | `github.com/a-lafon/postgres-steward-mcp` (`go install github.com/a-lafon/postgres-steward-mcp/cmd/postgres-steward-mcp@latest`) |
 | MCP registry name `io.github.a-lafon/postgres-dba-mcp` | `io.github.a-lafon/postgres-steward-mcp` |
@@ -165,7 +165,7 @@ postgres-dba-mcp 0.4.x is Postgres Steward under its former name. Version 1.0.0 
 
 To upgrade:
 
-1. Install `postgres-steward-mcp` (see [Install](README.md#install)), and remove the `postgres-dba-mcp` binary or formula you no longer use.
+1. Install `postgres-steward-mcp` (see [Install](README.md#install)), and remove the `postgres-dba-mcp` binary or cask you no longer use (`brew uninstall postgres-dba-mcp`).
 2. Run `setup` again. It registers the entry `postgres-steward`, and replaces the skills it wrote under the former name, which it still recognizes by their `.postgres-dba-mcp` marker. It does not touch the `postgres-dba` entry: remove it with your client's own command, since both entries expose the same tool names (`claude mcp remove -s user postgres-dba`, `codex mcp remove postgres-dba`, `copilot mcp remove postgres-dba`, `gemini mcp remove -s user postgres-dba`).
 3. In an entry written by hand, replace `postgres-dba-mcp` by `postgres-steward-mcp` in `command` and `args`.
 4. An existing `pgdba_observer` role keeps working. To print its script again, pass `role --name pgdba_observer`.
