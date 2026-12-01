@@ -9,9 +9,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -26,7 +26,7 @@ func TestValidate(t *testing.T) {
 	}{
 		{"defaults", nil, nil, 10000, ""},
 		{"explicit", ptr(5), ptr("dta"), 5, ""},
-		{"llm refused", nil, ptr("llm"), 0, `method "llm" is not supported by postgres-dba-mcp; use "dta"`},
+		{"llm refused", nil, ptr("llm"), 0, `method "llm" is not supported by postgres-steward-mcp; use "dta"`},
 		{"unknown method", nil, ptr("x"), 0, `invalid method "x"`},
 		{"size below 1", ptr(0), nil, 0, "max_index_size_mb must be at least 1"},
 		{"negative size", ptr(-3), nil, 0, "max_index_size_mb must be at least 1"},

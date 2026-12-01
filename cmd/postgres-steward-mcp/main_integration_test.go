@@ -21,8 +21,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 var binary string
@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	binary = filepath.Join(dir, "postgres-dba-mcp")
+	binary = filepath.Join(dir, "postgres-steward-mcp")
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build: %v\n%s", err, out)
 		_ = os.RemoveAll(dir)
@@ -242,7 +242,7 @@ func TestStartupLine(t *testing.T) {
 	p := start(t, dsn)
 	p.initialize()
 	target := (&config.Config{DSN: dsn}).Redacted()
-	want := "postgres-dba-mcp dev: target " + target + ", access mode restricted, transport stdio\n"
+	want := "postgres-steward-mcp dev: target " + target + ", access mode restricted, transport stdio\n"
 	if got := p.waitStderr(want); !strings.Contains(got, want) {
 		t.Errorf("stderr = %q, want it to contain %q", got, want)
 	}
@@ -350,7 +350,7 @@ func TestVersion(t *testing.T) {
 	cmd := exec.Command(binary, "--version")
 	cmd.Env = append(os.Environ(), "DATABASE_URI=")
 	out, err := cmd.Output()
-	if err != nil || string(out) != "postgres-dba-mcp dev\n" {
+	if err != nil || string(out) != "postgres-steward-mcp dev\n" {
 		t.Errorf("output = %q, err = %v", out, err)
 	}
 }
@@ -359,7 +359,7 @@ func TestListSchemasEndToEnd(t *testing.T) {
 	p := start(t, testpg.RO(t))
 	res := p.initialize()
 	info := res["result"].(map[string]any)["serverInfo"].(map[string]any)
-	if info["name"] != "postgres-dba-mcp" {
+	if info["name"] != "postgres-steward-mcp" {
 		t.Errorf("serverInfo = %v", info)
 	}
 	isErr, text := p.callTool("list_schemas", nil)

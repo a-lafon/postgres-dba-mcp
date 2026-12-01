@@ -1,8 +1,8 @@
 package query
 
 import (
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 // render turns res into the tool text: a CSV table with its footer, or the command-tag footer.

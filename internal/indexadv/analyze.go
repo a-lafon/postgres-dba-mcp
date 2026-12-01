@@ -10,9 +10,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 // timeBudget is the time the search may take, from the start of the call. A variable, so that tests can lower it.

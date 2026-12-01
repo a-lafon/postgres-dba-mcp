@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
-	"github.com/a-lafon/postgres-dba-mcp/internal/hypo"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/hypo"
 )
 
 const maxExpr = 120

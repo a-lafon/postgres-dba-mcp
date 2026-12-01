@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 )
 
 func cells(vals ...any) []Cell {
@@ -318,7 +318,7 @@ func TestError(t *testing.T) {
 			err := fmt.Errorf("run: %w", &pgconn.PgError{Code: "42501", Message: "permission denied for " + kind + " Orders"})
 			want := "ERROR: permission denied for " + kind + " Orders (SQLSTATE 42501)\n" +
 				`HINT: role pgdba_observer may not read Orders. A DBA can open the whole table with GRANT SELECT ON "Orders" TO "pgdba_observer" ` +
-				"(schema-qualified, with USAGE on its schema; postgres-dba-mcp role --table prints both). " +
+				"(schema-qualified, with USAGE on its schema; postgres-steward-mcp role --table prints both). " +
 				"The rows of that table will then be sent to the model provider with the tool results."
 			if got := Error(err, "pgdba_observer"); got != want {
 				t.Errorf("Error() = %q, want %q", got, want)

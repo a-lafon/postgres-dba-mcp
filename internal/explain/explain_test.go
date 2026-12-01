@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/hypo"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/hypo"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 func f(v float64) *float64 { return &v }

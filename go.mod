@@ -1,4 +1,4 @@
-module github.com/a-lafon/postgres-dba-mcp
+module github.com/a-lafon/postgres-steward-mcp
 
 go 1.26.0
 

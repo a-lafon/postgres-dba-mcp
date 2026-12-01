@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 // fakeClients puts claude and codex scripts on the PATH that append their arguments to <dir>/<cli>.log; like claude

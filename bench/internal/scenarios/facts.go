@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 // Fact is a string a server's answer must contain. An empty form means the server is not asked for it.
@@ -21,7 +21,7 @@ type Fact struct {
 	Crystal string
 }
 
-// For returns the form of f for a server; pgEdge answers in Postgres text like postgres-dba-mcp.
+// For returns the form of f for a server; pgEdge answers in Postgres text like postgres-steward-mcp.
 func (f Fact) For(server string) string {
 	if server == results.Crystal {
 		return f.Crystal
@@ -35,7 +35,7 @@ func Same(s string) Fact { return Fact{DBA: s, Crystal: s} }
 // Int is an integer cell.
 func Int(n int64) Fact { return Same(strconv.FormatInt(n, 10)) }
 
-// Str is a text cell: raw (CSV-quoted when needed) for postgres-dba-mcp, a Python repr for crystaldba.
+// Str is a text cell: raw (CSV-quoted when needed) for postgres-steward-mcp, a Python repr for crystaldba.
 func Str(s string) Fact { return Fact{DBA: csvField(s), Crystal: pyStr(s)} }
 
 // Num is a numeric cell given as Postgres text: `532.10` and `Decimal('532.10')`.
@@ -56,7 +56,7 @@ func IntArray(v []int32) Fact {
 	return Fact{DBA: `"{` + strings.Join(d, ",") + `}"`, Crystal: "[" + strings.Join(c, ", ") + "]"}
 }
 
-// Bytea is a bytea cell: postgres-dba-mcp prints the Postgres hex text, crystaldba the Python bytes.
+// Bytea is a bytea cell: postgres-steward-mcp prints the Postgres hex text, crystaldba the Python bytes.
 func Bytea(b []byte) Fact {
 	return Fact{DBA: `\x` + hex.EncodeToString(b), Crystal: pyBytes(b)}
 }
@@ -73,7 +73,7 @@ func Interval(text string, days int32, micros int64) Fact {
 	return Fact{DBA: text, Crystal: pyTimedelta(days, micros)}
 }
 
-// Row is a result row: its cells joined by commas for postgres-dba-mcp, and `'col': value` pairs for crystaldba.
+// Row is a result row: its cells joined by commas for postgres-steward-mcp, and `'col': value` pairs for crystaldba.
 func Row(cols []string, vals ...Fact) Fact {
 	d := make([]string, len(vals))
 	c := make([]string, len(vals))
@@ -221,11 +221,11 @@ var (
 	reDBAWorkload = regexp.MustCompile(`Workload cost ([\d.]+[kMB]?) → ([\d.]+[kMB]?)`)
 	reCrystalSum  = regexp.MustCompile(`'base_cost': '([\d.]+)', 'new_cost': '([\d.]+)'`)
 	reDDL         = regexp.MustCompile(`(?i)create index(?: \S+)? on (?:\w+\.)?(\w+) (?:using \w+ )?\(([^)]*)\)`)
-	// reNotRecommended matches the postgres-dba-mcp lines naming indexes it leaves out, whose DDL is no advice.
+	// reNotRecommended matches the postgres-steward-mcp lines naming indexes it leaves out, whose DDL is no advice.
 	reNotRecommended = regexp.MustCompile(`(?m)^Not recommended.*$`)
 )
 
-// RootCost returns the total cost of a plan answer: the cost with hypothetical indexes when postgres-dba-mcp prints
+// RootCost returns the total cost of a plan answer: the cost with hypothetical indexes when postgres-steward-mcp prints
 // both, else the root cost. For crystaldba it is the cost of the first node.
 func RootCost(server, text string) (cost float64, ok bool) {
 	var m []string

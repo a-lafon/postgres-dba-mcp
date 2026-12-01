@@ -15,7 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 // Groups lists the tool groups, in the order used by error messages.
@@ -90,7 +90,7 @@ func (c *Config) Redacted() string {
 // The returned error text is meant to be printed after "error: ".
 func Parse(args []string, env func(string) string) (*Config, error) {
 	c := &Config{}
-	fs := flag.NewFlagSet("postgres-dba-mcp", flag.ContinueOnError)
+	fs := flag.NewFlagSet("postgres-steward-mcp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
 	var tools string

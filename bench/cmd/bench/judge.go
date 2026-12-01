@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/agent"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/judge"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/agent"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/judge"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 // n3Tasks returns the tasks selected by --tasks.

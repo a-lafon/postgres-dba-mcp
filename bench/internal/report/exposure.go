@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/security"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/security"
 )
 
 // RenderExposure writes the exposure section: counts by tool and by who stopped the value, then every case.
@@ -15,7 +15,7 @@ func RenderExposure(sb *strings.Builder, e *results.Exposure) {
 		sb.WriteString("not run\n\n")
 		return
 	}
-	fmt.Fprintf(sb, "Run %s · postgres-dba-mcp %s (%s) · PostgreSQL %s\n\n", e.Env.RunID, e.Env.DBAVersion, e.Env.DBACommit, e.Env.PGVersion)
+	fmt.Fprintf(sb, "Run %s · postgres-steward-mcp %s (%s) · PostgreSQL %s\n\n", e.Env.RunID, e.Env.DBAVersion, e.Env.DBACommit, e.Env.PGVersion)
 	type counts struct{ n, pg, refused, erased, residual, opened, unexpected int }
 	var total counts
 	byTool := map[string]*counts{}

@@ -15,10 +15,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 // client is an in-memory MCP client of a server that registers execute_sql on the fixture.
@@ -614,7 +614,7 @@ func snapshot(t *testing.T, admin *pgx.Conn) string {
   (SELECT count(*) || '/' || coalesce(sum(hashtext(t::text)), 0) FROM public.events t),
   (SELECT count(*) || '/' || coalesce(sum(hashtext(t::text)), 0) FROM public.orders t),
   (SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-     WHERE l.locktype = 'advisory' AND a.application_name = 'postgres-dba-mcp'))`)
+     WHERE l.locktype = 'advisory' AND a.application_name = 'postgres-steward-mcp'))`)
 }
 
 func TestAttackCorpusLeavesNoSideEffect(t *testing.T) {

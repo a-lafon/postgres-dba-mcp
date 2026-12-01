@@ -14,9 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/schema"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/schema"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 var duration = regexp.MustCompile(`[\d.]+ m?s$`)
@@ -143,7 +143,7 @@ func TestFiftyConcurrentCalls(t *testing.T) {
 		most := 0
 		for {
 			var n int
-			if err := admin.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-dba-mcp' AND datname = $1", dbname).Scan(&n); err == nil && n > most {
+			if err := admin.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-steward-mcp' AND datname = $1", dbname).Scan(&n); err == nil && n > most {
 				most = n
 			}
 			select {
@@ -180,6 +180,6 @@ func TestFiftyConcurrentCalls(t *testing.T) {
 		}
 	}
 	if most := <-peak; most > 5 {
-		t.Errorf("%d sessions of postgres-dba-mcp at once, pool maximum is 5", most)
+		t.Errorf("%d sessions of postgres-steward-mcp at once, pool maximum is 5", most)
 	}
 }

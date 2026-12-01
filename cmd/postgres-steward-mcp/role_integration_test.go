@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 // adminExec runs each statement as postgres on dsn, in its own Exec.
@@ -72,7 +72,7 @@ func TestRoleObserver(t *testing.T) {
 	isErr, text := p.callTool("execute_sql", map[string]any{"sql": "SELECT * FROM public.secret"})
 	want := "ERROR: permission denied for table secret (SQLSTATE 42501)\n" +
 		`HINT: role role_observer may not read secret. A DBA can open the whole table with GRANT SELECT ON "secret" TO "role_observer" ` +
-		"(schema-qualified, with USAGE on its schema; postgres-dba-mcp role --table prints both). " +
+		"(schema-qualified, with USAGE on its schema; postgres-steward-mcp role --table prints both). " +
 		"The rows of that table will then be sent to the model provider with the tool results."
 	if !isErr || text != want {
 		t.Errorf("execute_sql = %v %q", isErr, text)
@@ -139,7 +139,7 @@ func TestRoleOpenTable(t *testing.T) {
 	if code, ok := refused.wait(10 * time.Second); !ok || code != 1 {
 		t.Fatalf("exit code = %d, exited = %v, want 1", code, ok)
 	}
-	want := "error: --require-observer: role role_open: reads 1 of 2 tables and views: app.orders; the observer level reads none (postgres-dba-mcp role --help)\n"
+	want := "error: --require-observer: role role_open: reads 1 of 2 tables and views: app.orders; the observer level reads none (postgres-steward-mcp role --help)\n"
 	// The audit the check's connection starts may log its own line before the process exits.
 	if got := refused.stderr.String(); !strings.Contains(got, want) {
 		t.Errorf("stderr = %q, want it to contain %q", got, want)

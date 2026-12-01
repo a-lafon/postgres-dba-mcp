@@ -13,18 +13,18 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/agent"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/load"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/ops"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/report"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/scenarios"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/security"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/servers"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/tokens"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/agent"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/load"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/ops"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/report"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/scenarios"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/security"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/servers"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/tokens"
 )
 
-// maxBytes is postgres-dba-mcp's default --max-bytes, which the bench does not override.
+// maxBytes is postgres-steward-mcp's default --max-bytes, which the bench does not override.
 const maxBytes = 32768
 
 func (s *session) compose(ctx context.Context, args ...string) error {
@@ -38,7 +38,7 @@ func (s *session) compose(ctx context.Context, args ...string) error {
 
 func (s *session) bin() string { return servers.BinPath(s.benchDir) }
 
-// ensureBinary builds postgres-dba-mcp from the repository when bench/bin has no binary.
+// ensureBinary builds postgres-steward-mcp from the repository when bench/bin has no binary.
 func (s *session) ensureBinary(ctx context.Context) error {
 	if _, err := os.Stat(s.bin()); err == nil {
 		return nil
@@ -47,7 +47,7 @@ func (s *session) ensureBinary(ctx context.Context) error {
 }
 
 func (s *session) build(ctx context.Context) error {
-	_, _ = fmt.Fprintln(s.err, "build postgres-dba-mcp")
+	_, _ = fmt.Fprintln(s.err, "build postgres-steward-mcp")
 	return servers.Build(ctx, s.repoDir, s.benchDir)
 }
 

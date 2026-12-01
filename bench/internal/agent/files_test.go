@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/servers"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/servers"
 )
 
 func TestTasksMirror(t *testing.T) {
@@ -44,7 +44,7 @@ func TestMCPConfigs(t *testing.T) {
 			if name == "crystal" && !strings.Contains(strings.Join(srv.Args, " "), servers.CrystalImage) {
 				t.Errorf("crystal.json does not use the pinned image %s", servers.CrystalImage)
 			}
-			if name == "dba" && srv.Command != "bench/bin/postgres-dba-mcp" {
+			if name == "dba" && srv.Command != "bench/bin/postgres-steward-mcp" {
 				t.Errorf("command = %q", srv.Command)
 			}
 		})

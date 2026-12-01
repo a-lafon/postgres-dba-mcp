@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/scenarios"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/scenarios"
 )
 
 // Met values of a criterion.
