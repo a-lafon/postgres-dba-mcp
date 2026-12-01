@@ -22,9 +22,11 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
 )
 
+// MaxConns is the size of the connection pool: the most connections one server process opens.
+const MaxConns = 5
+
 const (
 	applicationName = "postgres-dba-mcp"
-	maxConns        = 5
 	maxConnIdleTime = 5 * time.Minute
 	pingTimeout     = 5 * time.Second
 	connectTimeout  = 10 * time.Second
@@ -144,7 +146,7 @@ func poolConfig(cfg *config.Config) (*pgxpool.Config, string, error) {
 		pc.ConnConfig.ConnectTimeout = connectTimeout
 	}
 	// Set after parsing so that pool_* DSN parameters cannot override them.
-	pc.MaxConns = maxConns
+	pc.MaxConns = MaxConns
 	pc.MinConns = 0
 	pc.MinIdleConns = 0
 	pc.MaxConnIdleTime = maxConnIdleTime

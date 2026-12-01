@@ -285,32 +285,70 @@ func TestError(t *testing.T) {
 		err := &pgconn.PgError{Code: "42703", Message: `column "nme" does not exist`,
 			Hint: `Perhaps you meant to reference the column "film.name".`, Position: 8}
 		want := "ERROR: column \"nme\" does not exist (SQLSTATE 42703)\nHINT: Perhaps you meant to reference the column \"film.name\".\nPOSITION: 8"
-		if got := Error(fmt.Errorf("run: %w", err)); got != want {
+		if got := Error(fmt.Errorf("run: %w", err), ""); got != want {
 			t.Errorf("Error() = %q, want %q", got, want)
 		}
 	})
 	t.Run("detail", func(t *testing.T) {
-		got := Error(&pgconn.PgError{Code: "23505", Message: "duplicate key", Detail: "Key (id)=(1) already exists."})
+		got := Error(&pgconn.PgError{Code: "23505", Message: "duplicate key", Detail: "Key (id)=(1) already exists."}, "")
 		if want := "ERROR: duplicate key (SQLSTATE 23505)\nDETAIL: Key (id)=(1) already exists."; got != want {
 			t.Errorf("Error() = %q, want %q", got, want)
 		}
 	})
 	t.Run("wrapped connection error", func(t *testing.T) {
 		ce := &db.ConnectError{Err: &pgconn.PgError{Code: "28P01", Message: "password authentication failed"}}
-		got := Error(fmt.Errorf("list: %w", ce))
+		got := Error(fmt.Errorf("list: %w", ce), "")
 		if !strings.HasPrefix(got, "ERROR: cannot connect to the database: ") || strings.Contains(got, "SQLSTATE 28P01)\nDETAIL") {
 			t.Errorf("Error() = %q", got)
 		}
 	})
 	t.Run("plain", func(t *testing.T) {
-		if got := Error(errors.New("boom")); got != "ERROR: boom" {
+		if got := Error(errors.New("boom"), ""); got != "ERROR: boom" {
 			t.Errorf("Error() = %q", got)
 		}
 	})
 	t.Run("cap", func(t *testing.T) {
-		got := Error(errors.New(strings.Repeat("é", 3000)))
+		got := Error(errors.New(strings.Repeat("é", 3000)), "")
 		if len(got) > 2000 {
 			t.Errorf("len = %d", len(got))
+		}
+	})
+	t.Run("table not readable", func(t *testing.T) {
+		for _, kind := range []string{"table", "view", "materialized view", "foreign table"} {
+			err := fmt.Errorf("run: %w", &pgconn.PgError{Code: "42501", Message: "permission denied for " + kind + " Orders"})
+			want := "ERROR: permission denied for " + kind + " Orders (SQLSTATE 42501)\n" +
+				`HINT: role pgdba_observer may not read Orders. A DBA can open the whole table with GRANT SELECT ON "Orders" TO "pgdba_observer" ` +
+				"(schema-qualified, with USAGE on its schema; postgres-dba-mcp role --table prints both). " +
+				"The rows of that table will then be sent to the model provider with the tool results."
+			if got := Error(err, "pgdba_observer"); got != want {
+				t.Errorf("Error() = %q, want %q", got, want)
+			}
+		}
+	})
+	t.Run("other permission errors keep their text", func(t *testing.T) {
+		for _, pe := range []*pgconn.PgError{
+			{Code: "42501", Message: "permission denied for schema app"},
+			{Code: "42501", Message: "permission denied for function f"},
+			{Code: "42501", Message: "permission denied for table t", Hint: "from Postgres"},
+		} {
+			got := Error(pe, "r")
+			if strings.Contains(got, "GRANT") || strings.Contains(got, "model provider") {
+				t.Errorf("Error() = %q", got)
+			}
+		}
+	})
+	t.Run("connection limit of the role", func(t *testing.T) {
+		ce := &db.ConnectError{Err: &pgconn.PgError{Code: "53300", Message: `too many connections for role "pgdba_observer"`}}
+		got := Error(fmt.Errorf("list: %w", ce), "pgdba_observer")
+		want := "\nHINT: each server instance opens up to 5 connections: the CONNECTION LIMIT of role pgdba_observer must be 5 times " +
+			`the number of instances that share it (ALTER ROLE "pgdba_observer" CONNECTION LIMIT <n>)`
+		if !strings.HasPrefix(got, "ERROR: cannot connect to the database: ") || !strings.HasSuffix(got, want) {
+			t.Errorf("Error() = %q", got)
+		}
+		// The same SQLSTATE when the server's max_connections is reached: the role's limit is not the cause.
+		ce = &db.ConnectError{Err: &pgconn.PgError{Code: "53300", Message: "sorry, too many clients already"}}
+		if got := Error(ce, "r"); strings.Contains(got, "HINT") {
+			t.Errorf("Error() = %q", got)
 		}
 	})
 }

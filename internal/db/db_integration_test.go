@@ -332,7 +332,7 @@ func TestRunners(t *testing.T) {
 // connection, so as many concurrent calls as the pool allows are used to reach every connection.
 func samePid(t *testing.T, d *DB, first int32, check func(ctx context.Context, tx pgx.Tx)) {
 	t.Helper()
-	const conc = maxConns
+	const conc = MaxConns
 	for round := 0; round < 5; round++ {
 		var started sync.WaitGroup
 		started.Add(conc)
