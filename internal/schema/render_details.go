@@ -136,7 +136,11 @@ func tableLines(d objectDetails, maxCell int) []string {
 	lines = appendSection(lines, "checks:", checks)
 	var parts []string
 	for _, p := range d.Partitions {
-		parts = append(parts, qualify(d.Schema, p.Schema, p.Name)+" "+p.Bound)
+		part := qualify(d.Schema, p.Schema, p.Name)
+		if p.Bound != "" {
+			part += " " + p.Bound
+		}
+		parts = append(parts, part)
 	}
 	lines = appendSection(lines, "partitions:", parts)
 	if len(d.ReferencedBy) > 0 {

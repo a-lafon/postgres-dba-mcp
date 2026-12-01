@@ -271,6 +271,24 @@ func TestDetailsNoConstraintLeak(t *testing.T) {
 	}
 }
 
+// A child by classic inheritance is listed with the partitions, without a bound: it has none.
+func TestDetailsInheritanceChild(t *testing.T) {
+	dsn := tempSchema(t, `
+		CREATE SCHEMA inh;
+		CREATE TABLE inh.parent (id integer);
+		CREATE TABLE inh.child () INHERITS (inh.parent);
+		GRANT USAGE ON SCHEMA inh TO pgdba_ro;
+		GRANT SELECT ON ALL TABLES IN SCHEMA inh TO pgdba_ro;`)
+	text, isErr := callTool(t, dsn, "get_object_details", `{"schema_name":"inh","object_name":"parent","object_type":"table"}`)
+	if isErr || !strings.HasSuffix(text, "\npartitions:\n  child") {
+		t.Errorf("parent details: %q", text)
+	}
+	text, isErr = callTool(t, dsn, "get_object_details", `{"schema_name":"inh","object_name":"child","object_type":"table"}`)
+	if isErr || !strings.HasPrefix(text, "table inh.child: ") {
+		t.Errorf("child details: %q", text)
+	}
+}
+
 func TestMixedCaseNames(t *testing.T) {
 	dsn := tempSchema(t, `
 		CREATE SCHEMA "Sales";
