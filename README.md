@@ -345,6 +345,8 @@ After the first connection the server logs on stderr what the role reads, `role 
 
 It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
 
+With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role can read at least one user table or view (`SELECT` on the table or on one of its columns, and `USAGE` on its schema), or when it cannot check. Tables and views of an extension, such as the `pg_stat_statements` view, are not counted.
+
 ## Sensitive columns
 
 Restricted mode prevents writes, not reads: any column the role can read can end up in the model's context. If some columns must stay out of reach, the role is the barrier. Create a dedicated role and grant it only what it may see, instead of `SELECT ON ALL TABLES`.
@@ -384,6 +386,7 @@ Flags can come before or after the database URI, as `--name=value` or `--name va
 | `--statement-timeout` | `30s` | Server-side timeout of every statement (a Go duration, above 0) |
 | `--allow-function` | none | Function name or pattern to allow in restricted mode; repeatable, `schema.name` and `*` wildcards accepted |
 | `--deny-function` | none | Function name or pattern to refuse in restricted mode; repeatable, same syntax |
+| `--require-observer` | `false` | Connect at startup and refuse to start when the role can read a user table or view ([Read-only role](#read-only-role)) |
 | `--host` | `127.0.0.1` | HTTP transports: address to bind |
 | `--port` | `8000` | HTTP transports: port to listen on |
 | `--allow-remote` | `false` | HTTP transports: allow binding a non-loopback address |

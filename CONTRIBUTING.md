@@ -77,7 +77,7 @@ One line per package under `cmd/` and `internal/`. `cmd/postgres-dba-mcp/docs_te
 
 | Package | Owns |
 |---|---|
-| `cmd/postgres-dba-mcp` | The binary: `main`, version, the `setup` and `role` dispatch, the transport choice, and `tools.go`, the list of tool packages to register. |
+| `cmd/postgres-dba-mcp` | The binary: `main`, version, the `setup` and `role` dispatch, the `--require-observer` check, the transport choice, and `tools.go`, the list of tool packages to register. |
 | `internal/config` | The command line and environment turned into a validated `Config`. |
 | `internal/db` | The only holder of a database connection: a lazy bounded pool, the read-only and read-write transaction runners, session settings, connection cleanup and the role audit, with the count of tables the role reads. |
 | `internal/explain` | The `explain_query` tool: plan summary, verbose plan, hypothetical indexes, always in a rolled-back read-only transaction; `analyze` goes through the volatility gate. |

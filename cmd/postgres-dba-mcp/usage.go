@@ -20,6 +20,7 @@ Flags:
   --statement-timeout  server-side timeout of every statement, a Go duration above 0 (default 30s)
   --allow-function     function name or pattern to allow in restricted mode; repeatable
   --deny-function      function name or pattern to refuse in restricted mode; repeatable
+  --require-observer   connect at startup and refuse to start when the role can read a table or view (default false)
   --host               HTTP transports: address to bind (default 127.0.0.1)
   --port               HTTP transports: port to listen on (default 8000)
   --allow-remote       HTTP transports: allow binding a non-loopback address (default false)

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -64,7 +65,7 @@ func roleDB(t *testing.T, name string, args ...string) string {
 
 func TestRoleObserver(t *testing.T) {
 	dsn := roleDB(t, "role_observer")
-	p := start(t, dsn)
+	p := start(t, "--require-observer", dsn)
 	p.initialize()
 
 	isErr, text := p.callTool("execute_sql", map[string]any{"sql": "SELECT * FROM public.secret"})
@@ -130,6 +131,27 @@ func TestRoleOpenTable(t *testing.T) {
 		t.Errorf("table not opened = %v %q", isErr, text)
 	}
 	if got := p.waitStderr("tables and views"); !strings.Contains(got, "role role_open: reads 1 of 2 tables and views: app.orders\n") {
+		t.Errorf("stderr = %q", got)
+	}
+
+	refused := start(t, "--require-observer", dsn)
+	if code, ok := refused.wait(10 * time.Second); !ok || code != 1 {
+		t.Fatalf("exit code = %d, exited = %v, want 1", code, ok)
+	}
+	want := "error: --require-observer: role role_open: reads 1 of 2 tables and views: app.orders; the observer level reads none (postgres-dba-mcp role --help)\n"
+	// The audit the check's connection starts may log its own line before the process exits.
+	if got := refused.stderr.String(); !strings.Contains(got, want) {
+		t.Errorf("stderr = %q, want it to contain %q", got, want)
+	}
+}
+
+// The flag checks before serving: a database it cannot reach is a refusal too, not a start.
+func TestRequireObserverUnreachable(t *testing.T) {
+	p := start(t, "--require-observer", "postgres://pgdba_ro:pgdba@127.0.0.1:1/pgdba?sslmode=disable")
+	if code, ok := p.wait(15 * time.Second); !ok || code != 1 {
+		t.Fatalf("exit code = %d, exited = %v, want 1", code, ok)
+	}
+	if got := p.stderr.String(); !strings.Contains(got, "error: --require-observer: cannot check the role: cannot connect to the database:") {
 		t.Errorf("stderr = %q", got)
 	}
 }
