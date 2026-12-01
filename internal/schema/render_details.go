@@ -135,14 +135,18 @@ func tableLines(d objectDetails, maxCell int) []string {
 	lines = appendSection(lines, "indexes:", idx)
 	lines = appendSection(lines, "checks:", checks)
 	var parts []string
+	// A table has either partitions, each with a bound, or children by classic inheritance, which psql calls
+	// child tables and which have none.
+	heading := "child tables:"
 	for _, p := range d.Partitions {
 		part := qualify(d.Schema, p.Schema, p.Name)
 		if p.Bound != "" {
 			part += " " + p.Bound
+			heading = "partitions:"
 		}
 		parts = append(parts, part)
 	}
-	lines = appendSection(lines, "partitions:", parts)
+	lines = appendSection(lines, heading, parts)
 	if len(d.ReferencedBy) > 0 {
 		refs := make([]string, len(d.ReferencedBy))
 		for i, ref := range d.ReferencedBy {

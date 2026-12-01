@@ -271,7 +271,7 @@ func TestDetailsNoConstraintLeak(t *testing.T) {
 	}
 }
 
-// A child by classic inheritance is listed with the partitions, without a bound: it has none.
+// A child by classic inheritance is listed under its own heading, without a bound: it has none.
 func TestDetailsInheritanceChild(t *testing.T) {
 	dsn := tempSchema(t, `
 		CREATE SCHEMA inh;
@@ -280,7 +280,7 @@ func TestDetailsInheritanceChild(t *testing.T) {
 		GRANT USAGE ON SCHEMA inh TO pgdba_ro;
 		GRANT SELECT ON ALL TABLES IN SCHEMA inh TO pgdba_ro;`)
 	text, isErr := callTool(t, dsn, "get_object_details", `{"schema_name":"inh","object_name":"parent","object_type":"table"}`)
-	if isErr || !strings.HasSuffix(text, "\npartitions:\n  child") {
+	if isErr || !strings.HasSuffix(text, "\nchild tables:\n  child") {
 		t.Errorf("parent details: %q", text)
 	}
 	text, isErr = callTool(t, dsn, "get_object_details", `{"schema_name":"inh","object_name":"child","object_type":"table"}`)
