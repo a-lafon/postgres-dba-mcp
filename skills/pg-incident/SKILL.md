@@ -1,13 +1,13 @@
 ---
 name: pg-incident
-description: Diagnose a PostgreSQL database that is slow, blocked or out of connections right now, with the postgres-dba MCP tools - find the session at the root of the problem and the action for a person to take. Use when the user says production or the database is slow, stuck, hanging, timing out, locked, or has too many connections.
+description: Diagnose a PostgreSQL database that is slow, blocked or out of connections right now, with the tools of a PostgreSQL MCP server - find the session at the root of the problem and the action for a person to take. Use when the user says production or the database is slow, stuck, hanging, timing out, locked, or has too many connections.
 ---
 
 # Live incident
 
 Find what is wrong now, name the root session, and give the action for a person to take. Work fast: state each finding as soon as it is established.
 
-The tools below come from the postgres-dba MCP server. If several postgres-dba servers are configured, ask which database is affected before the first call.
+The tools below come from one PostgreSQL MCP server, whatever name it is registered under. If several servers provide them, ask which database is affected before the first call.
 
 ## Steps
 

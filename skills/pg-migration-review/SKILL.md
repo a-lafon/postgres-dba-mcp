@@ -1,13 +1,13 @@
 ---
 name: pg-migration-review
-description: Review a PostgreSQL schema migration before it runs in production - lock taken, table rewrite or full scan, size of the tables touched, long transactions it would wait behind - and rewrite each risky statement into a safe sequence, using the postgres-dba MCP tools. Use when the user shares a migration file or DDL and asks whether it is safe, will lock or block production, or how to run it without downtime.
+description: Review a PostgreSQL schema migration before it runs in production - lock taken, table rewrite or full scan, size of the tables touched, long transactions it would wait behind - and rewrite each risky statement into a safe sequence, using the tools of a PostgreSQL MCP server. Use when the user shares a migration file or DDL and asks whether it is safe, will lock or block production, or how to run it without downtime.
 ---
 
 # Migration review
 
 Give each statement of the migration a verdict (safe, risky, blocking) from the lock it takes, the work it does and the real size of the tables it touches, and a safe rewrite for every statement that is not safe.
 
-The tools below come from the postgres-dba MCP server. If several postgres-dba servers are configured, ask which database the migration targets before the first call.
+The tools below come from one PostgreSQL MCP server, whatever name it is registered under. If several servers provide them, ask which database the migration targets before the first call.
 
 ## Steps
 

@@ -1,13 +1,13 @@
 ---
 name: pg-slow-query
-description: Find why one PostgreSQL query is slow and propose the smallest fix (rewrite, ANALYZE, or one index) with its estimated cost before and after, using the postgres-dba MCP tools. Use when the user says a query is slow, asks to optimize or speed up a SELECT, pastes an EXPLAIN plan, or asks whether an index would help a query.
+description: Find why one PostgreSQL query is slow and propose the smallest fix (rewrite, ANALYZE, or one index) with its estimated cost before and after, using the tools of a PostgreSQL MCP server. Use when the user says a query is slow, asks to optimize or speed up a SELECT, pastes an EXPLAIN plan, or asks whether an index would help a query.
 ---
 
 # Slow query
 
 Explain why one query is slow and propose the smallest change that fixes it, proven by the planner's estimated cost.
 
-The tools below come from the postgres-dba MCP server (`execute_sql`, `explain_query`, `get_object_details`, `analyze_query_indexes`). If several postgres-dba servers are configured, ask which database the query runs on before the first call.
+The tools below come from one PostgreSQL MCP server, whatever name it is registered under (`execute_sql`, `explain_query`, `get_object_details`, `analyze_query_indexes`, `get_top_queries`). If several servers provide them, ask which database the query runs on before the first call.
 
 ## Steps
 
