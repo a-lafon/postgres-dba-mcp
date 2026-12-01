@@ -52,8 +52,8 @@ func TestUnresolved(t *testing.T) {
 }
 
 // TestExecutes pins which statements evaluate their functions, because the
-// gate only runs for those: a plain EXPLAIN plans without folding a volatile
-// function, so it evaluates none.
+// gate refuses volatile calls only in those: a plain EXPLAIN plans without
+// folding a volatile function, so it evaluates none.
 func TestExecutes(t *testing.T) {
 	tests := []struct {
 		sql  string

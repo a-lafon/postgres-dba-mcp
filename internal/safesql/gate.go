@@ -23,14 +23,22 @@ type FuncRef struct {
 }
 
 // Gate refuses the statement when one of its undecided calls reaches a
-// VOLATILE function that PostgreSQL does not ship and that no review cleared.
+// function that PostgreSQL does not ship and that is SECURITY DEFINER, or,
+// when executes is set, VOLATILE and cleared by no review.
+//
+// A SECURITY DEFINER function runs with the rights of its owner, so it can
+// return what the server's role cannot read. It is refused even when the
+// statement is only planned: the planner evaluates STABLE and IMMUTABLE calls
+// with constant arguments, and the plan or an error then carries their value.
+//
 // A READ ONLY transaction refuses SQL writes, but not what an extension does
-// in C, in another session or outside the database, so a function that may
-// have side effects and that nobody classified fails closed.
+// in C, in another session or outside the database, so a VOLATILE function
+// that nobody classified fails closed. The planner never evaluates one, so a
+// statement that is only planned passes executes false.
 //
 // The query runs in tx, so the names resolve against the same search_path as
 // the statement itself.
-func Gate(ctx context.Context, tx pgx.Tx, refs []FuncRef) error {
+func Gate(ctx context.Context, tx pgx.Tx, refs []FuncRef, executes bool) error {
 	if len(refs) == 0 {
 		return nil
 	}
@@ -43,41 +51,53 @@ func Gate(ctx context.Context, tx pgx.Tx, refs []FuncRef) error {
 		return unclassified(err)
 	}
 	defer rows.Close()
-	refused := map[int]bool{}
+	definer, volatile := map[int]bool{}, map[int]bool{}
 	for rows.Next() {
 		var ord int
 		var extension string
-		if err := rows.Scan(&ord, &extension); err != nil {
+		var isVolatile, isDefiner bool
+		if err := rows.Scan(&ord, &extension, &isVolatile, &isDefiner); err != nil {
 			return unclassified(err)
 		}
 		if ord < 1 || ord > len(refs) {
 			continue
 		}
-		if !reviewedSafe(extension, refs[ord-1].Name) {
-			refused[ord] = true
+		if isDefiner {
+			definer[ord] = true
+		}
+		if isVolatile && executes && !reviewedSafe(extension, refs[ord-1].Name) {
+			volatile[ord] = true
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return unclassified(err)
 	}
-	if len(refused) == 0 {
-		return nil
+	if listed, first := refused(refs, definer); listed != "" {
+		return fmt.Errorf("restricted mode: %s is SECURITY DEFINER, so it runs with the rights of its owner, "+
+			"not those of the server's role; pass --allow-function %s to call it anyway", listed, first)
 	}
-	var listed []string
-	var first FuncRef
+	if listed, first := refused(refs, volatile); listed != "" {
+		return fmt.Errorf(
+			"restricted mode: %s is VOLATILE and was not reviewed, so a read-only transaction cannot undo what it may do; "+
+				"declare it STABLE if it only reads, or pass --allow-function %s",
+			listed, first)
+	}
+	return nil
+}
+
+// refused lists the calls of refs whose 1-based position is in set, and names the first one.
+func refused(refs []FuncRef, set map[int]bool) (listed, first string) {
+	var names []string
 	for i, r := range refs {
-		if !refused[i+1] {
+		if !set[i+1] {
 			continue
 		}
-		if len(listed) == 0 {
-			first = r
+		if len(names) == 0 {
+			first = r.Full
 		}
-		listed = append(listed, r.Full+"()")
+		names = append(names, r.Full+"()")
 	}
-	return fmt.Errorf(
-		"restricted mode: %s is VOLATILE and was not reviewed, so a read-only transaction cannot undo what it may do; "+
-			"declare it STABLE if it only reads, or pass --allow-function %s",
-		strings.Join(listed, ", "), first.Full)
+	return strings.Join(names, ", "), first
 }
 
 // unclassified reports that the catalog query itself failed: the gate cannot

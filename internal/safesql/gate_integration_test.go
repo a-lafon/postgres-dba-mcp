@@ -12,9 +12,9 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
 )
 
-// TestGate runs the volatility gate against a real catalog: a function the
-// name rules leave undecided is refused only when the server does not ship it,
-// it is declared VOLATILE, and no review cleared it.
+// TestGate runs the gate against a real catalog: a function the name rules
+// leave undecided is refused only when the server does not ship it and it is
+// either SECURITY DEFINER, or VOLATILE, cleared by no review and executed.
 func TestGate(t *testing.T) {
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, testpg.Admin(t))
@@ -37,6 +37,8 @@ func TestGate(t *testing.T) {
 		`CREATE FUNCTION gate_path.random() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
 		`CREATE FUNCTION gate_path.random(v int) RETURNS int LANGUAGE sql AS 'SELECT v'`,
 		`CREATE FUNCTION gate_off_path.gate_hidden() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
+		`CREATE FUNCTION gate_path.gate_definer() RETURNS int LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT 1'`,
+		`CREATE FUNCTION gate_path.gate_definer_volatile() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'`,
 	}
 	drop := func() {
 		for _, s := range []string{
@@ -59,6 +61,7 @@ func TestGate(t *testing.T) {
 	tests := []struct {
 		name, sql string
 		allow     []string
+		planned   bool   // the statement is only planned: Gate gets executes false
 		wantErr   string // substring; empty means the gate lets it through
 	}{
 		{name: "built-in volatile", sql: "SELECT now()"},
@@ -74,6 +77,11 @@ func TestGate(t *testing.T) {
 		{name: "volatile off the search path, qualified", sql: "SELECT gate_off_path.gate_hidden()", wantErr: "gate_off_path.gate_hidden() is VOLATILE"},
 		{name: "a shadow reached by its schema", sql: "SELECT gate_path.random()", wantErr: "gate_path.random() is VOLATILE"},
 		{name: "user allow wins over the gate", sql: "SELECT gate_volatile()", allow: []string{"gate_volatile"}},
+		{name: "user volatile, only planned", sql: "SELECT gate_volatile()", planned: true},
+		{name: "security definer", sql: "SELECT gate_definer()", wantErr: "gate_definer() is SECURITY DEFINER, so it runs with the rights of its owner"},
+		{name: "security definer, only planned", sql: "SELECT gate_definer()", planned: true, wantErr: "gate_definer() is SECURITY DEFINER"},
+		{name: "volatile security definer gets the definer refusal", sql: "SELECT gate_definer_volatile()", wantErr: "gate_definer_volatile() is SECURITY DEFINER"},
+		{name: "user allow wins over the definer refusal", sql: "SELECT gate_definer()", allow: []string{"gate_definer"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,7 +112,7 @@ func TestGate(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err = Gate(ctx, tx, st.Unresolved)
+			err = Gate(ctx, tx, st.Unresolved, !tt.planned)
 			switch {
 			case tt.wantErr == "" && err != nil:
 				t.Fatalf("refused: %v", err)

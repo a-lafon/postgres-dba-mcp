@@ -37,9 +37,10 @@ type query struct {
 
 	idx     int
 	rels    []safesql.RelRef
-	tables  []*table // distinct resolved tables
-	exact   bool     // every relation is a resolved table, so its plan depends on the indexes of q.tables only
-	failure error    // why EXPLAIN failed on the empty set
+	tables  []*table          // distinct resolved tables
+	refs    []safesql.FuncRef // calls the gate settles before any EXPLAIN
+	exact   bool              // every relation is a resolved table, so its plan depends on the indexes of q.tables only
+	failure error             // why EXPLAIN failed on the empty set
 }
 
 // hasTable reports whether q references t.
@@ -129,11 +130,12 @@ func intake(cfg *config.Config, policy *safesql.Policy, qs []*query) (kept []*qu
 		// pg_stat_statements writes a typed literal as `interval $1`: fix it before the check, so that the
 		// checked text is the text that EXPLAIN runs.
 		q.SQL = safesql.RewriteTypedParams(q.SQL)
-		if err := accept(cfg, policy, q.SQL); err != nil {
+		refs, err := accept(cfg, policy, q.SQL)
+		if err != nil {
 			skipped = append(skipped, skip{q.Label, err.Error()})
 			continue
 		}
-		q.idx = len(kept)
+		q.idx, q.refs = len(kept), refs
 		kept = append(kept, q)
 	}
 	return kept, skipped
@@ -141,25 +143,44 @@ func intake(cfg *config.Config, policy *safesql.Policy, qs []*query) (kept []*qu
 
 var errNotSelect = errors.New("not a single SELECT")
 
-func accept(cfg *config.Config, policy *safesql.Policy, sql string) error {
+// accept returns the function calls the gate still has to settle, empty in unrestricted mode.
+func accept(cfg *config.Config, policy *safesql.Policy, sql string) ([]safesql.FuncRef, error) {
 	if cfg.AccessMode == config.Restricted {
 		st, err := safesql.Check(sql, policy)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if st.Kind != safesql.Select {
-			return errNotSelect
+			return nil, errNotSelect
 		}
-		return nil
+		return st.Unresolved, nil
 	}
 	count, kind, err := safesql.Classify(sql)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if count != 1 || kind != safesql.Select {
-		return errNotSelect
+		return nil, errNotSelect
 	}
-	return nil
+	return nil, nil
+}
+
+// gate sets aside the queries the gate refuses, in the transaction of the analysis. The tools only plan, so
+// only a SECURITY DEFINER call is refused: planning evaluates STABLE and IMMUTABLE calls. A failed catalog
+// query aborts the transaction, so it ends the analysis.
+func gate(ctx context.Context, tx pgx.Tx, qs []*query) (kept []*query, skipped []skip, err error) {
+	for _, q := range qs {
+		if err := safesql.Gate(ctx, tx, q.refs, false); err != nil {
+			var pe *pgconn.PgError
+			if errors.As(err, &pe) || ctx.Err() != nil {
+				return nil, nil, err
+			}
+			skipped = append(skipped, skip{q.Label, err.Error()})
+			continue
+		}
+		kept = append(kept, q)
+	}
+	return kept, skipped, nil
 }
 
 // reason is the short text for a failed statement: Postgres' message, or the error text.

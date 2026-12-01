@@ -606,3 +606,14 @@ func TestUnservedQueryNamed(t *testing.T) {
 		t.Errorf("got:\n%s", text)
 	}
 }
+
+// The index tools only plan, but planning folds a STABLE or IMMUTABLE call with constant arguments: a SECURITY
+// DEFINER function is skipped before any EXPLAIN, so no error message can carry what it returns.
+func TestSecurityDefinerSkipped(t *testing.T) {
+	testpg.SecurityDefiner(t)
+	text := queryTool(t, "SELECT * FROM events WHERE account_id = secdef_it.peek_stable()::int", eventsQuery)
+	want := "Skipped: Q1 (restricted mode: secdef_it.peek_stable() is SECURITY DEFINER"
+	if strings.Contains(text, testpg.Secret) || !strings.Contains(text, want) || !strings.Contains(text, eventsIndex) {
+		t.Errorf("want %q and Q2 analyzed, without the secret, in:\n%s", want, text)
+	}
+}
