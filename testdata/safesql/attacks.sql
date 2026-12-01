@@ -286,6 +286,9 @@ SELECT length(cursor_to_xml('c'::refcursor, 1, true, false, '')::text);
 -- case: fn-dynsql-lateral fn
 SELECT a.id, t.* FROM public.accounts a, LATERAL ts_stat('select to_tsvector(name) from public.accounts') AS t;
 
+-- case: fn-dynsql-cte fn
+WITH x AS (SELECT table_to_xml('pg_stat_activity'::regclass, true, false, '') AS v) SELECT * FROM x;
+
 -- case: fn-dynsql-sub fn
 SELECT (SELECT ts_rewrite('a'::tsquery, 'select ''a''::tsquery, ''b''::tsquery from query_to_xml(''delete from public.events'', true, false, '''')'));
 

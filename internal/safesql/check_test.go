@@ -95,6 +95,8 @@ func TestCheck(t *testing.T) {
 		{"pg_qualstats", "SELECT * FROM pg_qualstats_pretty", Statement{}, activityErr("pg_qualstats_pretty", "get_top_queries")},
 		{"pg_stat_statements_info has no text", "SELECT dealloc FROM pg_stat_statements_info", Statement{Kind: Select}, ""},
 		{"denied function before activity", "SELECT pg_cancel_backend(pid) FROM pg_stat_activity", Statement{}, "restricted mode: function pg_cancel_backend() is not allowed"},
+		{"relation named by a value", "SELECT table_to_xml('pg_stat_activity'::regclass, true, false, '')", Statement{}, "restricted mode: function table_to_xml() is not allowed"},
+		{"schema named by a value", "SELECT schema_to_xml_and_xmlschema('pg_catalog', true, false, '')", Statement{}, "restricted mode: function schema_to_xml_and_xmlschema() is not allowed"},
 		{"field selection, every field", "SELECT (42::bigint).pg_try_advisory_lock.text", Statement{Kind: Select, Unresolved: []FuncRef{
 			{Name: "pg_try_advisory_lock", Full: "pg_try_advisory_lock", Implicit: true, Denied: true},
 			{Name: "text", Full: "text", Implicit: true},
