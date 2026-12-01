@@ -297,6 +297,55 @@ func TestRegisterCodexArguments(t *testing.T) {
 	}
 }
 
+func TestRegisterGeminiArguments(t *testing.T) {
+	dir := fakeCLI(t, "gemini", "exit 0")
+	env := map[string]string{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/p"}
+	if err := registerGemini(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
+	if want := "ARGS mcp add -s user --env=DATABASE_URI=postgres://u@h/d --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
+		t.Errorf("got %q, want %q", b, want)
+	}
+}
+
+// gemini would store postgres://u@h/d?sslmode for this URI: setup refuses before running it.
+func TestRegisterGeminiRefusesAnEqualsSign(t *testing.T) {
+	dir := fakeCLI(t, "gemini", "exit 0")
+	env := map[string]string{"DATABASE_URI": "postgres://u@h/d?sslmode=require"}
+	err := registerGemini(context.Background(), nil, "pg", env, []string{"/bin/pg"})
+	if err == nil || !strings.Contains(err.Error(), "--print") || strings.Contains(err.Error(), "sslmode") {
+		t.Errorf("error %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "gemini.log")); err == nil {
+		t.Error("gemini was run")
+	}
+}
+
+func TestSkillsDir(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, c := range []struct{ client, env, want string }{
+		{"codex", "/x", "/x/skills"},
+		{"codex", "", filepath.Join(home, ".codex", "skills")},
+		{"gemini", "/x", "/x/.gemini/skills"}, // GEMINI_CLI_HOME stands for ~
+		{"gemini", "", filepath.Join(home, ".gemini", "skills")},
+	} {
+		cl := findClient(c.client)
+		got, err := cl.skillsDir(func(k string) string {
+			if k == cl.homeEnv {
+				return c.env
+			}
+			return ""
+		})
+		if err != nil || got != filepath.FromSlash(c.want) {
+			t.Errorf("%s %q: got %s %v, want %s", c.client, c.env, got, err, c.want)
+		}
+	}
+}
+
 // claudeHome writes a .claude.json whose user scope holds entry under name pg, or no entry when it is empty.
 func claudeHome(t *testing.T, entry string) func(string) string {
 	t.Helper()

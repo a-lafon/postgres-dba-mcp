@@ -21,6 +21,8 @@ type client struct {
 	name, label, cli string
 	// home is the configuration directory: the environment variable that moves it, and its default under ~.
 	homeEnv, homeDefault string
+	// homeEnvIsHome is set when homeEnv replaces ~ rather than ~/<homeDefault>.
+	homeEnvIsHome bool
 	// register adds or replaces the server entry name, which runs command with env.
 	register func(ctx context.Context, getenv func(string) string, name string, env map[string]string, command []string) error
 }
@@ -28,6 +30,7 @@ type client struct {
 var clients = []*client{
 	{name: "claude", label: "Claude Code", cli: "claude", homeEnv: "CLAUDE_CONFIG_DIR", homeDefault: ".claude", register: registerClaude},
 	{name: "codex", label: "Codex", cli: "codex", homeEnv: "CODEX_HOME", homeDefault: ".codex", register: registerCodex},
+	{name: "gemini", label: "Gemini CLI", cli: "gemini", homeEnv: "GEMINI_CLI_HOME", homeDefault: ".gemini", homeEnvIsHome: true, register: registerGemini},
 }
 
 func findClient(name string) *client {
@@ -54,14 +57,18 @@ func (c *client) installed() bool {
 
 // skillsDir returns the directory the client reads user skills from.
 func (c *client) skillsDir(getenv func(string) string) (string, error) {
-	if d := getenv(c.homeEnv); d != "" {
+	d := getenv(c.homeEnv)
+	if d != "" && !c.homeEnvIsHome {
 		return filepath.Join(d, "skills"), nil
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("%s: no home directory for its skills: %w", c.label, err)
+	if d == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("%s: no home directory for its skills: %w", c.label, err)
+		}
+		d = home
 	}
-	return filepath.Join(home, c.homeDefault, "skills"), nil
+	return filepath.Join(d, c.homeDefault, "skills"), nil
 }
 
 // register adds the server entry to c, or replaces it so that running setup again updates it.
@@ -85,6 +92,21 @@ func registerCodex(ctx context.Context, _ func(string) string, name string, env 
 		args = append(args, "--env", k+"="+env[k])
 	}
 	return runCLI(ctx, "codex", append(append(args, "--"), command...)...)
+}
+
+// registerGemini relies on gemini mcp add, which replaces an entry of the same name, in the user scope rather than
+// the project one it defaults to. --env=K=V keeps the array flag from taking the name, and -- keeps the server's
+// arguments from being read as gemini's.
+func registerGemini(ctx context.Context, _ func(string) string, name string, env map[string]string, command []string) error {
+	args := []string{"mcp", "add", "-s", "user"}
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		// gemini mcp add keeps a value up to its first "=" only (0.71.1): a URI with a query would be cut.
+		if strings.Contains(env[k], "=") {
+			return fmt.Errorf("gemini mcp add cuts the value of %s at its first \"=\"; run setup with --print and add the entry to ~/.gemini/settings.json by hand", k)
+		}
+		args = append(args, "--env="+k+"="+env[k])
+	}
+	return runCLI(ctx, "gemini", append(append(args, name, command[0], "--"), command[1:]...)...)
 }
 
 // registerClaude replaces the entry in the user scope. claude mcp add refuses an existing name, so the old entry is

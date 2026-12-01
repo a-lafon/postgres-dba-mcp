@@ -33,11 +33,12 @@ import (
 const Usage = `Usage: postgres-dba-mcp setup [flags] [DATABASE_URI]
 
 Checks the database URI, stores its password in the pgpass file, registers the server
-with the AI clients found on the PATH (Claude Code, Codex) and installs the DBA skills.
+with the AI clients found on the PATH (Claude Code, Codex, Gemini CLI) and installs
+the DBA skills.
 Asks for what is missing; run it again to update the server version and the skills.
 
 Flags:
-  --client          comma list of clients to configure: claude, codex (default: every one found)
+  --client          comma list of clients to configure: claude, codex, gemini (default: every one found)
   --name            name of the server entry (default postgres-dba)
   --password-stdin  read the password from standard input
   --inline          keep the password in the client configuration instead of the pgpass file
@@ -393,7 +394,7 @@ func (s *session) pickClients() ([]*client, error) {
 		}
 	}
 	if len(found) == 0 {
-		return nil, errors.New("found neither claude nor codex on the PATH; for another client, run setup with --print and add the entry it prints")
+		return nil, fmt.Errorf("found none of %s on the PATH; for another client, run setup with --print and add the entry it prints", clientNames())
 	}
 	ok, err := s.confirm(fmt.Sprintf("Configure %s? [Y/n] ", strings.Join(labels, " and ")))
 	if err != nil || !ok {
