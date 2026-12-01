@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
 )
@@ -170,5 +171,67 @@ func TestRoleConnectionLimit(t *testing.T) {
 	isErr, text := p.callTool("list_schemas", nil)
 	if want := "HINT: each server instance opens up to 5 connections: the CONNECTION LIMIT of role role_limit must be 5 times the number of instances that share it"; !isErr || !strings.Contains(text, "53300") || !strings.Contains(text, want) {
 		t.Errorf("list_schemas = %v %q", isErr, text)
+	}
+}
+
+// TestRoleWithoutSuperuser runs the script as the administrator of a managed service has it: no superuser, the
+// owner of the database, CREATEROLE, and pg_read_all_stats with ADMIN OPTION. A sequence that another role owns
+// can be neither granted nor given default privileges by that administrator: the script skips it with a NOTICE
+// and grants the rest, where it used to stop and roll everything back.
+func TestRoleWithoutSuperuser(t *testing.T) {
+	const name, mgr, owner = "role_managed", "role_mgr", "role_seq_owner"
+	t.Cleanup(func() {
+		adminExec(t, testpg.Admin(t), "DROP ROLE IF EXISTS "+name, "DROP ROLE "+mgr, "DROP ROLE "+owner)
+	})
+	adminExec(t, testpg.Admin(t),
+		"CREATE ROLE "+mgr+" LOGIN CREATEROLE PASSWORD 'pgdba'",
+		"GRANT pg_read_all_stats TO "+mgr+" WITH ADMIN OPTION",
+		"CREATE ROLE "+owner)
+	db := testpg.TempDB(t)
+	adminExec(t, testpg.DSN(testpg.Admin(t), db),
+		"ALTER DATABASE "+db+" OWNER TO "+mgr,
+		"CREATE TABLE public.mine (id serial PRIMARY KEY)",
+		"ALTER TABLE public.mine OWNER TO "+mgr,
+		"CREATE SEQUENCE public.theirs",
+		"ALTER SEQUENCE public.theirs OWNER TO "+owner)
+
+	out, err := exec.Command(binary, "role", "--name", name).Output()
+	if err != nil {
+		t.Fatalf("role: %v", err)
+	}
+	u, err := url.Parse(testpg.DSN(testpg.RO(t), db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(mgr, "pgdba")
+	cfg, err := pgx.ParseConfig(u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notices []string
+	cfg.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) { notices = append(notices, n.Message) }
+	ctx := context.Background()
+	c, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	if _, err := c.Exec(ctx, string(out)); err != nil {
+		t.Fatalf("script as %s: %v\nnotices: %q", mgr, err, notices)
+	}
+
+	got := strings.Join(notices, "\n")
+	for _, want := range []string{"public.theirs", owner} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no notice names %s: %q", want, notices)
+		}
+	}
+	var mine, theirs bool
+	if err := c.QueryRow(ctx, "SELECT has_sequence_privilege($1, 'public.mine_id_seq', 'SELECT'), "+
+		"has_sequence_privilege($1, 'public.theirs', 'SELECT')", name).Scan(&mine, &theirs); err != nil {
+		t.Fatal(err)
+	}
+	if !mine || theirs {
+		t.Errorf("SELECT on mine_id_seq = %v, on theirs = %v; want true, false", mine, theirs)
 	}
 }
