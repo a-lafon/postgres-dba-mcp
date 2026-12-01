@@ -97,6 +97,10 @@ func compose(res result, withHints, withQueries bool, rows int) string {
 		}
 		line("Skipped: " + strings.Join(parts, "; "))
 	}
+	if res.Hidden > 0 {
+		line(plural(res.Hidden, "query text", "query texts") + " hidden: grant pg_read_all_stats to " +
+			strings.TrimSuffix(format.CSVLine(res.Role), "\n") + " to analyze them")
+	}
 	if res.Partial {
 		line(budgetLine)
 	}

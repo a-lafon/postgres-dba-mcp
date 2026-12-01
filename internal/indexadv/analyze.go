@@ -45,6 +45,8 @@ type result struct {
 	Partial       bool
 	BelowShare    bool       // a further index was refused for gaining less than minShare of the base cost
 	Unserved      []unserved // unselected indexes that would serve a query the picks leave unserved
+	Hidden        int        // workload statements whose text the role may not read, left out of the analysis
+	Role          string
 	Elapsed       time.Duration
 }
 
@@ -76,12 +78,20 @@ func (a *advisor) run(ctx context.Context, req request) (string, error) {
 	var empty bool
 	err = a.db.ReadOnly(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var qs []*query
+		var hidden int
+		var role string
 		if req.workload {
 			var err error
 			if qs, err = loadWorkload(ctx, tx); err != nil {
 				return err
 			}
-			if empty = len(qs) == 0; empty {
+			if qs, hidden = withoutMasked(qs); hidden > 0 {
+				if err := tx.QueryRow(ctx, "SELECT current_user::text").Scan(&role); err != nil {
+					return err
+				}
+			}
+			// A workload whose every text is hidden is not empty: it goes on to say that no query could be analyzed.
+			if empty = len(qs) == 0 && hidden == 0; empty {
 				return nil
 			}
 		} else {
@@ -91,6 +101,7 @@ func (a *advisor) run(ctx context.Context, req request) (string, error) {
 		}
 		var err error
 		res, err = a.analyze(ctx, tx, start, req, qs)
+		res.Hidden, res.Role = hidden, role
 		return err
 	})
 	if err != nil {

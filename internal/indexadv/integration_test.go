@@ -5,6 +5,7 @@ package indexadv
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -461,6 +462,49 @@ func TestWorkloadEmpty(t *testing.T) {
 	text, isErr := call(t, testpg.RO(t), "analyze_workload_indexes", map[string]any{})
 	if isErr || text != "No query in pg_stat_statements for this database has calls >= 50 and mean time >= 5 ms." {
 		t.Errorf("got %v %q", isErr, text)
+	}
+}
+
+// Without pg_read_all_stats, pg_stat_statements masks the text of other roles' statements: they are counted apart,
+// never planned, and a workload made only of them is not reported as empty.
+func TestWorkloadHiddenTexts(t *testing.T) {
+	admin := testpg.Admin(t)
+	exec(t, admin, "CREATE ROLE indexadv_nostats LOGIN PASSWORD 'pgdba'",
+		"GRANT SELECT ON ALL TABLES IN SCHEMA public TO indexadv_nostats")
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), admin)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = c.Close(context.Background()) }()
+		if _, err := c.Exec(context.Background(), "DROP OWNED BY indexadv_nostats; DROP ROLE indexadv_nostats"); err != nil {
+			t.Error(err)
+		}
+	})
+	u, err := url.Parse(testpg.RO(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword("indexadv_nostats", "pgdba")
+	dsn := u.String()
+
+	lowerThresholds(t)
+	resetStatements(t)
+	repeat(t, admin, 60, eventsQuery)
+	text, isErr := call(t, dsn, "analyze_workload_indexes", map[string]any{})
+	want := "No index recommendation: no query could be analyzed.\n" +
+		"1 query text hidden: grant pg_read_all_stats to indexadv_nostats to analyze them\n"
+	if isErr || text != want {
+		t.Errorf("every text hidden: got %v\n%s\nwant\n%s", isErr, text, want)
+	}
+
+	// The role's own statements stay readable: they are analyzed, the hidden one is still counted.
+	repeat(t, dsn, 60, eventsQuery)
+	text, isErr = call(t, dsn, "analyze_workload_indexes", map[string]any{})
+	if isErr || !strings.Contains(text, eventsIndex) || !strings.HasSuffix(text, "\n1 query text hidden: grant pg_read_all_stats to indexadv_nostats to analyze them\n") ||
+		strings.Contains(text, "Skipped") {
+		t.Errorf("some texts hidden: got %v\n%s", isErr, text)
 	}
 }
 
