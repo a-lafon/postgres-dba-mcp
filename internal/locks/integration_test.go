@@ -180,6 +180,22 @@ func TestLocksReportsTheChain(t *testing.T) {
 	if !strings.HasSuffix(line, ` WHERE id <> $1"`) || strings.Contains(text, "secret") {
 		t.Errorf("blocking_query keeps a literal or a comment: %q\n%s", line, text)
 	}
+	// The open transactions list both sessions, the holder first, with the same erased query.
+	_, sessions, ok := strings.Cut(text, "-- open transactions, oldest first\n")
+	if !ok {
+		t.Fatalf("no open transactions in:\n%s", text)
+	}
+	h := findRow(t, sessions, fmt.Sprintf("%d,postgres,", holder))
+	if !strings.Contains(h, ",idle in transaction,") || !strings.HasSuffix(h, ` WHERE id <> $1"`) {
+		t.Errorf("holder session = %q", h)
+	}
+	w := findRow(t, sessions, fmt.Sprintf("%d,postgres,", waiter))
+	if !strings.Contains(w, ",active,") || !strings.Contains(w, ",Lock: relation,") {
+		t.Errorf("waiter session = %q", w)
+	}
+	if strings.Index(sessions, h) > strings.Index(sessions, w) {
+		t.Errorf("the oldest transaction is not first:\n%s", sessions)
+	}
 }
 
 // findRow returns the first line of text starting with prefix.
@@ -209,6 +225,12 @@ func TestLocksWithoutReadAllStats(t *testing.T) {
 	wantNote := "-- session details hidden: grant pg_read_all_stats to " + role + " to read waits, states and query texts"
 	if !strings.Contains(text, wantNote) {
 		t.Errorf("no note %q in:\n%s", wantNote, text)
+	}
+	if !regexp.MustCompile(`\n-- [0-9]+ sessions of other roles not listed: grant pg_read_all_stats to ` + role + ` to read their transactions\n`).MatchString(text) {
+		t.Errorf("the open transactions do not say what they could not read:\n%s", text)
+	}
+	if strings.Contains(text, fmt.Sprintf("\n%d,", holder)+"postgres") {
+		t.Errorf("a hidden session is listed:\n%s", text)
 	}
 }
 
@@ -360,7 +382,8 @@ func TestLocksOrdersTheLongestWaitFirst(t *testing.T) {
 		t.Fatalf("tool error: %s", text)
 	}
 	var order []int32
-	for _, l := range strings.Split(text, "\n") {
+	locks, _, _ := strings.Cut(text, "-- open transactions") // the sessions below start with the same pids
+	for _, l := range strings.Split(locks, "\n") {
 		for _, p := range []int32{first, second} {
 			if strings.HasPrefix(l, fmt.Sprintf("%d,", p)) {
 				order = append(order, p)
@@ -417,7 +440,7 @@ func TestLocksWithNoContention(t *testing.T) {
 			if isErr {
 				t.Fatalf("tool error: %s", text)
 			}
-			if text != "-- no lock wait in progress\n" {
+			if !strings.HasPrefix(text, "-- no lock wait in progress\n-- open transactions, oldest first\n") {
 				t.Errorf("got %q", text)
 			}
 		})
