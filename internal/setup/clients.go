@@ -136,14 +136,24 @@ func registerCopilot(ctx context.Context, getenv func(string) string, name strin
 // arguments from being read as gemini's.
 func registerGemini(ctx context.Context, _ func(string) string, name string, env map[string]string, command []string) error {
 	args := []string{"mcp", "add", "-s", "user"}
+	var uri []string
 	for _, k := range slices.Sorted(maps.Keys(env)) {
-		// gemini mcp add keeps a value up to its first "=" only (0.71.1): a URI with a query would be cut.
+		// gemini mcp add keeps a value up to its first "=" only (0.71.1): a URI with a query would be cut. The server
+		// also reads the URI as its argument, which gemini stores intact; not with a password, which an argument would
+		// show to every local user in the process list.
 		if strings.Contains(env[k], "=") {
+			if u, err := url.Parse(env[k]); k == "DATABASE_URI" && err == nil && u.User != nil {
+				if _, ok := u.User.Password(); !ok {
+					uri = []string{env[k]}
+					continue
+				}
+			}
 			return fmt.Errorf("gemini mcp add cuts the value of %s at its first \"=\"; run setup with --print and add the entry to ~/.gemini/settings.json by hand", k)
 		}
 		args = append(args, "--env="+k+"="+env[k])
 	}
-	return runCLI(ctx, "gemini", append(append(args, name, command[0], "--"), command[1:]...)...)
+	args = append(append(args, name, command[0], "--"), command[1:]...)
+	return runCLI(ctx, "gemini", append(args, uri...)...)
 }
 
 // registerClaude replaces the entry in the user scope. claude mcp add refuses an existing name, so the old entry is

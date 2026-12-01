@@ -40,19 +40,25 @@ mkdir -p ~/work && cd ~/work
 echo "gemini $(gemini --version), $(copilot --version | head -1), cursor-agent $(cursor-agent --version)"
 
 echo "== Gemini CLI"
-setup --client gemini "$URI" || fail "setup"
+# gemini mcp add cuts an environment value at its "=": a URI with options goes in the arguments instead.
+setup --client gemini "$URI?sslmode=disable" || fail "setup"
 run cat ~/.gemini/settings.json
+grep -q "\"$URI?sslmode=disable\"" ~/.gemini/settings.json || fail "the URI is not stored intact"
 cp ~/.gemini/settings.json /tmp/conf; hashes ~/.gemini/skills >/tmp/skills
 GEMINI_CLI_TRUST_WORKSPACE=true run gemini mcp list 2>&1 | tee /tmp/out
-grep -q "postgres-dba: /mc/postgres-dba-mcp .*Connected" /tmp/out || fail "gemini did not connect"
+grep -q "postgres-dba: /mc/postgres-dba-mcp $URI?sslmode=disable .*Connected" /tmp/out || fail "gemini did not connect"
 run gemini skills list 2>&1 | tee /tmp/out
 for s in $SKILLS; do grep -q "^$s \[Enabled\]" /tmp/out || fail "gemini does not list $s"; done
-setup --client gemini "$URI" >/dev/null || fail "second setup"
+setup --client gemini "$URI?sslmode=disable" >/dev/null || fail "second setup"
 cmp /tmp/conf ~/.gemini/settings.json || fail "settings.json changed"
 hashes ~/.gemini/skills | cmp /tmp/skills - || fail "skills changed"
 echo "second run: settings.json and skills unchanged"
-setup --client gemini "$URI?sslmode=disable" && fail "a URI with = was registered"
+# With a password, an argument would show it in the process list: setup refuses.
+run /mc/postgres-dba-mcp setup --yes --client gemini --inline "postgres://postgres:pw@pg:5432/postgres?sslmode=disable" 2>&1 | tee /tmp/out
+grep -q "^error: .*--print" /tmp/out || fail "an inline password with = was registered"
+grep "^error: " /tmp/out | grep -q ":pw@" && fail "the error shows the password"
 cmp /tmp/conf ~/.gemini/settings.json || fail "settings.json changed"
+echo "inline password: refused, settings.json unchanged"
 
 echo "== Copilot CLI"
 setup --client copilot "$URI?sslmode=disable" || fail "setup"
