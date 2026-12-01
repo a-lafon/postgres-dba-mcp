@@ -8,9 +8,9 @@ Only the latest release receives security fixes. Upgrade before reporting a prob
 
 Report vulnerabilities privately through GitHub private vulnerability reporting:
 
-<https://github.com/a-lafon/postgres-dba-mcp/security/advisories/new>
+<https://github.com/a-lafon/postgres-steward-mcp/security/advisories/new>
 
-Do not open a public issue, pull request or discussion for a vulnerability. Include the version (`postgres-dba-mcp --version`), the access mode and transport, the PostgreSQL version, and the smallest input that shows the problem.
+Do not open a public issue, pull request or discussion for a vulnerability. Include the version (`postgres-steward-mcp --version`), the access mode and transport, the PostgreSQL version, and the smallest input that shows the problem.
 
 ## In scope
 

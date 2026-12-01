@@ -1,4 +1,4 @@
-postgres-dba-mcp
+Postgres Steward
 
 This project reproduces some of the SQL of crystaldba/postgres-mcp 0.3.0.
 The license of crystaldba/postgres-mcp follows.

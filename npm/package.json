@@ -1,7 +1,7 @@
 {
   "name": "postgres-steward-mcp",
   "version": "0.0.0",
-  "description": "Bounded, read-only Postgres MCP server: ten DBA tools, compact CSV results",
+  "description": "Postgres MCP server for production: read-only diagnosis, bounded results",
   "keywords": [
     "mcp",
     "mcp-server",
