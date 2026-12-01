@@ -89,7 +89,7 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     directory: Casks
     homepage: https://github.com/a-lafon/postgres-steward-mcp
-    description: "Postgres MCP server with compact, bounded output"
+    description: "Postgres MCP server for production: read-only diagnosis, bounded results"
     binaries: [postgres-steward-mcp]
     hooks:
       post:
