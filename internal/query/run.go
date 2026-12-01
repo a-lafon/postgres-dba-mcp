@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	cursorName    = "pgdba_cursor"
+	cursorName    = "steward_cursor"
 	declarePrefix = "DECLARE " + cursorName + " NO SCROLL CURSOR FOR "
 
 	oidTSVector = 3614 // built-in type tsvector
