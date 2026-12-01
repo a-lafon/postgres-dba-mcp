@@ -13,7 +13,7 @@
 
 Let Claude Code, Codex or any MCP client explore a PostgreSQL database, run SQL, read query plans, test hypothetical indexes, find the slowest queries and check the database's health, without flooding the model's context or escaping read-only mode.
 
-A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows. It is a drop-in replacement for [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0, with crystaldba's nine tools and parameters unchanged, plus a tenth, `analyze_locks`; switching is one line of client configuration, and [MIGRATION.md](MIGRATION.md) lists what changes.
+A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows. It keeps the nine tools and parameters of [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0 and adds a tenth, `analyze_locks`; coming from crystaldba, switching is one line of client configuration, and [MIGRATION.md](MIGRATION.md) lists what changes.
 
 ## Why a bounded, read-only Postgres MCP server
 
@@ -34,14 +34,14 @@ Method, every number including where postgres-dba-mcp does worse, and the compar
 
 Features only, no measurements, read from each project's code or documentation at its latest release on 2026-11-25.
 
-postgres-dba-mcp is the choice when an AI agent must read one PostgreSQL database without being able to write to it and without filling its context: it is read-only by default, checks every statement with PostgreSQL's parser, and caps every result. It is also the maintained replacement for crystaldba/postgres-mcp, which has had no release since May 2025.
+postgres-dba-mcp is the choice when an AI agent must read one PostgreSQL database without being able to write to it and without filling its context: it is read-only by default, checks every statement with PostgreSQL's parser, and caps every result.
 
 Choose DBHub or MCP Toolbox to reach MySQL, SQL Server or other databases from one server. Choose Microsoft postgres-mcp if the agent must write or bulk-load CSV files. @modelcontextprotocol/server-postgres is deprecated, and its read-only transaction can be ended by a `COMMIT` in the SQL.
 
 | | postgres-dba-mcp | [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) | [DBHub](https://github.com/bytebase/dbhub) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) (`--prebuilt postgres`) | [server-postgres](https://www.npmjs.com/package/@modelcontextprotocol/server-postgres) | [Microsoft postgres-mcp](https://github.com/microsoft/postgres-mcp) |
 |---|---|---|---|---|---|---|
 | Version | 0.4.3 | 0.3.0 | 2.1.0 | 1.18.0 | 0.6.2 | 0.3.1 (preview) |
-| Status | maintained | no release since May 2025 | maintained | maintained | deprecated, repository archived | maintained |
+| Status | maintained | last release 0.3.0, May 2025 | maintained | maintained | deprecated, repository archived | maintained |
 | License | MIT | MIT | MIT | Apache-2.0 | MIT | proprietary |
 | Databases | PostgreSQL | PostgreSQL | PostgreSQL, MySQL, SQL Server, SQLite and others | PostgreSQL, MySQL, Spanner and others | PostgreSQL | PostgreSQL |
 | Read-only by default | yes | no (`--access-mode=restricted`) | no (`readonly = true` per tool) | no option, relies on the role | yes | query tool yes; write tools unless `access_mode: ro` |
