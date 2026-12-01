@@ -17,6 +17,7 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
 	"github.com/a-lafon/postgres-dba-mcp/internal/httpx"
+	"github.com/a-lafon/postgres-dba-mcp/internal/role"
 	"github.com/a-lafon/postgres-dba-mcp/internal/server"
 	"github.com/a-lafon/postgres-dba-mcp/internal/setup"
 )
@@ -47,6 +48,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "setup" {
 		// setup handles Ctrl-C itself: it reads the terminal, which a canceled context does not interrupt.
 		os.Exit(setup.Run(context.Background(), os.Args[2:], effectiveVersion(version, debug.ReadBuildInfo), os.Getenv, os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "role" {
+		os.Exit(role.Run(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
