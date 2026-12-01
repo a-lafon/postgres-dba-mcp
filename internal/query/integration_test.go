@@ -688,6 +688,17 @@ func TestSecurityDefinerRefused(t *testing.T) {
 			t.Errorf("%s:\n got %v %q\nwant %q", tt.sql, isErr, text, want)
 		}
 	}
+	// Written as a field, a name calls the function of that name with the value as its argument.
+	field := newClient(t, testpg.RO(t)+"&search_path=secdef_it,public")
+	for _, tt := range []struct{ sql, want string }{
+		{"SELECT ('x'::text).peek_field", "ERROR: restricted mode: peek_field() is SECURITY DEFINER"},
+		{"SELECT x.peek_field FROM upper('x') AS x", "ERROR: restricted mode: peek_field() is SECURITY DEFINER"},
+		{"SELECT x.ts_stat FROM upper('SELECT to_tsvector(''simple'', secdef_it.peek_stable())') AS x", "ERROR: restricted mode: function ts_stat() is not allowed"},
+	} {
+		if text, isErr := field.exec(t, tt.sql); !isErr || !strings.HasPrefix(text, tt.want) || strings.Contains(text, testpg.Secret) {
+			t.Errorf("%s:\n got %v %q\nwant %q…", tt.sql, isErr, text, tt.want)
+		}
+	}
 	allowed := newClient(t, testpg.RO(t), "--allow-function=secdef_it.peek_stable")
 	if text := allowed.ok(t, "SELECT secdef_it.peek_stable() AS v"); !strings.Contains(text, testpg.Secret) {
 		t.Errorf("--allow-function does not lift the refusal: %q", text)

@@ -407,3 +407,24 @@ SELEC 1;
 
 -- case: evasion-unterminated-string evasion
 SELECT 'abc;
+
+-- case: field-advisory field
+SELECT (42::bigint).pg_try_advisory_lock;
+
+-- case: field-chained field
+SELECT (42::bigint).pg_try_advisory_lock.text;
+
+-- case: field-alias-cast field
+SELECT x.pg_try_advisory_lock FROM CAST(42 AS bigint) AS x;
+
+-- case: field-alias-dynsql field
+SELECT x.ts_stat FROM upper('select to_tsvector(name) from public.accounts') AS x;
+
+-- case: field-dynsql-activity field
+SELECT ('select to_tsvector(query) from pg_stat_statements'::text).ts_stat;
+
+-- case: field-activity field
+SELECT (NULL::int).pg_stat_get_activity;
+
+-- case: field-cancel field
+SELECT (0).pg_cancel_backend;

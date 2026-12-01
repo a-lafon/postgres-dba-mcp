@@ -165,3 +165,6 @@ SELECT DISTINCT ON (account_id) account_id, created_at FROM public.events ORDER 
 
 -- case: grouping-sets legit
 SELECT account_id, status, count(*) FROM public.orders GROUP BY GROUPING SETS ((account_id), (status), ());
+
+-- case: qualified-column-named-like-a-denied-function legit
+SELECT l.http_status, count(*) FROM (VALUES (200), (404), (200)) AS l(http_status) GROUP BY l.http_status;

@@ -29,8 +29,9 @@ type Statement struct {
 	// Analyze is true when Kind is Explain and the ANALYZE option is on.
 	Analyze bool
 	// Unresolved holds, in source order and without repeats, the function
-	// calls that no name rule decided. Gate settles them against the catalog
-	// before the statement runs or is planned.
+	// calls that no name rule decided, then the names written as fields that
+	// no name rule allowed. Gate settles them against the catalog before the
+	// statement runs or is planned.
 	Unresolved []FuncRef
 }
 
@@ -82,33 +83,25 @@ var activity = []struct{ pattern, tool string }{
 	{"pg_qualstats*", "get_top_queries"},
 }
 
-// activityRef returns the refusal of the first relation or function call under n that activity names.
-func activityRef(n any) error {
+// activityRef returns the refusal of the first relation under n, or else of the first of calls, that activity
+// names. calls holds the function calls and the names written as fields, which are refused on their name alone.
+func activityRef(n any, calls []call) error {
 	var found *ActivityError
-	walk(n, func(key string, body map[string]any) {
-		if found != nil {
-			return
-		}
-		var name string
-		switch key {
-		case "RangeVar":
-			name = str(body["relname"])
-		case "FuncCall":
-			names, _ := body["funcname"].([]any)
-			if len(names) > 0 {
-				_, s := node(names[len(names)-1])
-				name = str(s["sval"])
-			}
-		default:
-			return
-		}
+	try := func(name string) {
 		for _, a := range activity {
-			if match(a.pattern, strings.ToLower(name)) {
+			if found == nil && match(a.pattern, strings.ToLower(name)) {
 				found = &ActivityError{Name: name, Tool: a.tool}
-				return
 			}
+		}
+	}
+	walk(n, func(key string, body map[string]any) {
+		if key == "RangeVar" {
+			try(str(body["relname"]))
 		}
 	})
+	for _, c := range calls {
+		try(c.rawName)
+	}
 	if found == nil {
 		return nil
 	}
@@ -156,7 +149,8 @@ func Check(sql string, p *Policy) (Statement, error) {
 		return Statement{}, fmt.Errorf(errNotAllowed, name)
 	}
 	seen := map[string]bool{}
-	for _, c := range funcCalls(stmts[0]) {
+	calls := funcCalls(stmts[0])
+	for _, c := range calls {
 		switch p.decide(c) {
 		case denied:
 			return Statement{}, &DeniedFuncError{Func: c.full}
@@ -168,7 +162,17 @@ func Check(sql string, p *Policy) (Statement, error) {
 			}
 		}
 	}
-	if err := activityRef(stmts[0]); err != nil {
+	// A name written as a field calls a function only when there is no field of that name, which the catalog
+	// alone tells: the gate refuses it when it reaches a function these rules or the gate would refuse.
+	implicit := implicitCalls(stmts[0])
+	for _, c := range implicit {
+		v := p.decide(c)
+		if key := "()." + c.rawName; v != allowed && !seen[key] {
+			seen[key] = true
+			st.Unresolved = append(st.Unresolved, FuncRef{Name: c.rawName, Full: c.full, Implicit: true, Denied: v == denied})
+		}
+	}
+	if err := activityRef(stmts[0], append(calls, implicit...)); err != nil {
 		return Statement{}, err
 	}
 	return st, nil
