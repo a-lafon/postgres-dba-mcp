@@ -16,8 +16,12 @@ func defaultPolicy(t testing.TB) *Policy {
 }
 
 func activityErr(name, tool string) string {
-	return "restricted mode: " + name + " is not allowed, since query texts carry the values of other sessions; " +
-		tool + " shows them with literals and comments erased"
+	hint := tool + " shows them with literals and comments erased"
+	if tool == "analyze_locks" {
+		hint = "analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, " +
+			"analyze_db_health counts the sessions"
+	}
+	return "restricted mode: " + name + " is not allowed, since query texts carry the values of other sessions; " + hint
 }
 
 func TestCheck(t *testing.T) {
@@ -84,6 +88,7 @@ func TestCheck(t *testing.T) {
 		{"pg_file_write", "SELECT pg_file_write('f', 'x', false)", Statement{}, "restricted mode: function pg_file_write() is not allowed"},
 		{"slash in quoted name", `SELECT "lo_/x"(1)`, Statement{}, "restricted mode: function lo_/x() is not allowed"},
 		{"pg_stat_activity", "SELECT pid, query FROM pg_stat_activity", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
+		{"pg_stat_activity, read without its query texts", "SELECT state, count(*) FROM pg_stat_activity GROUP BY 1", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
 		{"pg_stat_activity qualified in a subquery", "SELECT 1 WHERE EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity)", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
 		{"pg_stat_activity as TABLE", "TABLE pg_stat_activity", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
 		{"pg_stat_activity in a cte under explain", "EXPLAIN WITH a AS (SELECT * FROM pg_stat_activity) SELECT * FROM a", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
