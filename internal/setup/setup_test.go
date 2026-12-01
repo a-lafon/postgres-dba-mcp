@@ -367,14 +367,15 @@ func TestRegisterGeminiArguments(t *testing.T) {
 // gemini would store postgres://u@h/d?sslmode for this URI in the environment: it goes last in the arguments
 // instead, unless it holds a password, and any other value with "=" is refused before gemini runs.
 func TestRegisterGeminiURIWithEqualsSign(t *testing.T) {
-	uri := "postgres://u@h/d?sslmode=require&application_name=x"
-	dir := fakeCLI(t, "gemini", "exit 0")
-	if err := registerGemini(context.Background(), nil, "pg", map[string]string{"DATABASE_URI": uri, "PGPASSFILE": "/p"}, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
-	if want := "ARGS mcp add -s user --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0 " + uri + "\n"; string(b) != want {
-		t.Errorf("got %q, want %q", b, want)
+	for _, uri := range []string{"postgres://u@h/d?sslmode=require&application_name=x", "postgres://h/d?sslmode=require"} {
+		dir := fakeCLI(t, "gemini", "exit 0")
+		if err := registerGemini(context.Background(), nil, "pg", map[string]string{"DATABASE_URI": uri, "PGPASSFILE": "/p"}, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
+		if want := "ARGS mcp add -s user --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0 " + uri + "\n"; string(b) != want {
+			t.Errorf("got %q, want %q", b, want)
+		}
 	}
 	for _, env := range []map[string]string{
 		{"DATABASE_URI": "postgres://u:secret@h/d?sslmode=require"},

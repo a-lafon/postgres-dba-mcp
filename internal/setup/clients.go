@@ -142,7 +142,7 @@ func registerGemini(ctx context.Context, _ func(string) string, name string, env
 		// also reads the URI as its argument, which gemini stores intact; not with a password, which an argument would
 		// show to every local user in the process list.
 		if strings.Contains(env[k], "=") {
-			if u, err := url.Parse(env[k]); k == "DATABASE_URI" && err == nil && u.User != nil {
+			if u, err := url.Parse(env[k]); k == "DATABASE_URI" && err == nil { // Password is false on a URI without a user
 				if _, ok := u.User.Password(); !ok {
 					uri = []string{env[k]}
 					continue
