@@ -55,8 +55,8 @@ type indexResult struct {
 	StatsSince time.Time     // start of the window Unused[].Scans counts over, zero when Unused is empty
 	StatsDays  int           // whole days from StatsSince to the check, by the database clock, zero when Unused is empty
 
-	// Btree indexes above the bloat threshold whose bloat could not be estimated: statistics the role may not
-	// read, or a table never analysed.
+	// Btree indexes above the bloat threshold whose bloat could not be estimated: a key column whose statistics
+	// the role may not read, or that has none.
 	Unreadable, Unanalysed int64
 	Role                   string
 }

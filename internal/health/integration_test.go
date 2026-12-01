@@ -568,7 +568,7 @@ func TestBloatNotEstimated(t *testing.T) {
 		t.Errorf("readable index:\n%s", text)
 	}
 	text, _ = callHealth(t, testpg.DSN(observer, name), str("index"))
-	if want := "index        ! bloat not estimated for 1 index of 1.0 MB or more: statistics hidden, grant SELECT on their tables to health_observer"; !hasLine(text, want) {
+	if want := "index        ! bloat not estimated for 1 index of 1.0 MB or more: statistics not readable by health_observer (estimating bloat needs SELECT on the indexed columns)"; !hasLine(text, want) {
 		t.Errorf("missing %q in:\n%s", want, text)
 	}
 
@@ -577,7 +577,32 @@ func TestBloatNotEstimated(t *testing.T) {
 	exec(t, a, "CREATE INDEX fresh_id_idx ON public.fresh (id)")
 	exec(t, a, "GRANT SELECT ON public.fresh TO pgdba_ro")
 	text, _ = callHealth(t, testpg.DSN(testpg.RO(t), name), str("index"))
-	if want := "             ! bloat not estimated for 1 index of 1.0 MB or more: tables never analysed, run ANALYZE on them"; !hasLine(text, want) {
+	if want := "             ! bloat not estimated for 1 index of 1.0 MB or more: no statistics on their columns, run ANALYZE on their tables"; !hasLine(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+}
+
+// With a column-level grant, pg_stats shows only some key columns of an index: an estimate from those alone
+// would count the hidden columns as zero bytes wide and report a compact index as bloated.
+func TestBloatPartialStatistics(t *testing.T) {
+	// Above the 1.6 MB a fresh 15 MB index is estimated to waste, below the 11 MB the partial estimate reported.
+	setVar(t, &bloatMinBytes, 4<<20)
+	partial := loginRole(t, testpg.RO(t), "health_partial")
+	name := testpg.TempDB(t)
+	a := admin(t, testpg.DSN(testpg.Admin(t), name))
+	exec(t, a, "CREATE TABLE public.t (a integer, b text)")
+	exec(t, a, "INSERT INTO public.t SELECT g, repeat('x', 40) || g FROM generate_series(1, 200000) g")
+	exec(t, a, "CREATE INDEX t_a_b_idx ON public.t (a, b)")
+	exec(t, a, "VACUUM ANALYZE public.t")
+	exec(t, a, "GRANT SELECT ON public.t TO pgdba_ro")
+	exec(t, a, "GRANT SELECT (a) ON public.t TO health_partial")
+
+	text, _ := callHealth(t, testpg.DSN(testpg.RO(t), name), str("index"))
+	if strings.Contains(text, "bloat") {
+		t.Errorf("compact index reported with every statistic readable:\n%s", text)
+	}
+	text, _ = callHealth(t, testpg.DSN(partial, name), str("index"))
+	if want := "index        ! bloat not estimated for 1 index of 4.0 MB or more: statistics not readable by health_partial (estimating bloat needs SELECT on the indexed columns)"; !hasLine(text, want) {
 		t.Errorf("missing %q in:\n%s", want, text)
 	}
 }

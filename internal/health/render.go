@@ -109,11 +109,11 @@ func (r indexResult) render() section {
 			b.Schema, b.Name, b.Schema, b.Table, format.Size(b.Wasted), format.Size(b.Size))})
 	}
 	if r.Unreadable > 0 {
-		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: statistics hidden, grant SELECT on their tables to %s",
+		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: statistics not readable by %s (estimating bloat needs SELECT on the indexed columns)",
 			plural(r.Unreadable, "index", "indexes"), format.Size(bloatMinBytes), line(r.Role))})
 	}
 	if r.Unanalysed > 0 {
-		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: tables never analysed, run ANALYZE on them",
+		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: no statistics on their columns, run ANALYZE on their tables",
 			plural(r.Unanalysed, "index", "indexes"), format.Size(bloatMinBytes))})
 	}
 	if len(r.Unused) > 0 {

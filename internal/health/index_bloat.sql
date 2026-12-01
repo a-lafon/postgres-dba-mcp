@@ -9,6 +9,16 @@ WITH btree_index_atts AS (
     JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
     JOIN pg_am ON pg_class.relam = pg_am.oid
     WHERE pg_am.amname = 'btree'
+        -- A key column without a row in pg_stats (hidden from the role, or never analysed) would count as zero
+        -- bytes wide and inflate the estimate: such an index is left out, and index_unestimated.sql counts it.
+        AND NOT EXISTS (
+            SELECT FROM pg_attribute ka
+            JOIN pg_class kt ON kt.oid = ka.attrelid
+            JOIN pg_namespace kn ON kn.oid = kt.relnamespace
+            WHERE ka.attrelid = pg_index.indrelid AND ka.attnum = ANY (pg_index.indkey) AND ka.attnum > 0
+                AND NOT EXISTS (
+                    SELECT FROM pg_stats ks
+                    WHERE ks.schemaname = kn.nspname AND ks.tablename = kt.relname AND ks.attname = ka.attname))
 ),
 index_item_sizes AS (
     SELECT
