@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 )
 
 // captureLog replaces the log writer for the test and returns what was written.
@@ -103,7 +103,7 @@ func TestInitialize(t *testing.T) {
 		t.Run(tt.mode, func(t *testing.T) {
 			cs := connect(t, newRegistry(t, tt.args...))
 			res := cs.InitializeResult()
-			if res.ServerInfo.Name != "postgres-dba-mcp" || res.ServerInfo.Version != "test" {
+			if res.ServerInfo.Name != "postgres-steward-mcp" || res.ServerInfo.Version != "test" {
 				t.Errorf("serverInfo = %+v", res.ServerInfo)
 			}
 			want := "PostgreSQL tools for one database. Access mode: " + tt.mode + ".\n" +

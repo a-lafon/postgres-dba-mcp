@@ -12,9 +12,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
 )
 
 const (
@@ -141,7 +141,7 @@ func validate(maxMB *int, method *string) (int64, error) {
 		switch *method {
 		case "dta":
 		case "llm":
-			return 0, errors.New(`method "llm" is not supported by postgres-dba-mcp; use "dta"`)
+			return 0, errors.New(`method "llm" is not supported by postgres-steward-mcp; use "dta"`)
 		default:
 			return 0, fmt.Errorf("invalid method %q: use dta", *method)
 		}

@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
-// Literal outputs: the crystaldba ones were recorded from crystaldba/postgres-mcp 0.3.0, the postgres-dba-mcp ones
+// Literal outputs: the crystaldba ones were recorded from crystaldba/postgres-mcp 0.3.0, the postgres-steward-mcp ones
 // from the output format documented in README.md.
 const (
 	dbaTypes = "id,txt,num,arr,ts,bin\n1,hello,532.10,\"{1,2}\",2026-03-02 10:14:00+00,\\xdeadbeef\n2,\\N,\\N,\\N,\\N,\\N\n-- 2 rows, 3 ms\n"

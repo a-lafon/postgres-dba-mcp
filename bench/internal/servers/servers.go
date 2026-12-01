@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/mcpc"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/mcpc"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 // Connection strings of the bench databases, as seen from the host.
@@ -73,10 +73,10 @@ func (s *Server) Close() {
 	}
 }
 
-// BinPath returns where the bench builds postgres-dba-mcp, relative to the bench folder.
-func BinPath(benchDir string) string { return filepath.Join(benchDir, "bin", "postgres-dba-mcp") }
+// BinPath returns where the bench builds postgres-steward-mcp, relative to the bench folder.
+func BinPath(benchDir string) string { return filepath.Join(benchDir, "bin", "postgres-steward-mcp") }
 
-// DBA returns the spec of the native postgres-dba-mcp binary in restricted mode, connected to dsn.
+// DBA returns the spec of the native postgres-steward-mcp binary in restricted mode, connected to dsn.
 func DBA(bin, dsn string, extra ...string) Spec {
 	argv := append([]string{bin, "--access-mode=restricted"}, extra...)
 	return Spec{Name: results.DBA, Argv: argv, Env: []string{"DATABASE_URI=" + dsn}}
@@ -119,7 +119,7 @@ func DBAInfo(ctx context.Context, bin, repoDir string) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("run %s --version: %w", bin, err)
 	}
-	ver := strings.TrimPrefix(strings.TrimSpace(string(out)), "postgres-dba-mcp ")
+	ver := strings.TrimPrefix(strings.TrimSpace(string(out)), "postgres-steward-mcp ")
 	rev, err := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--short", "HEAD").Output()
 	if err != nil {
 		return Info{}, fmt.Errorf("read commit: %w", err)
@@ -148,20 +148,20 @@ func Classify(server string, isError bool, text string) string {
 	return results.ClassRefused
 }
 
-// Build compiles postgres-dba-mcp from repoDir into BinPath(benchDir), with the release flags of .goreleaser.yaml.
+// Build compiles postgres-steward-mcp from repoDir into BinPath(benchDir), with the release flags of .goreleaser.yaml.
 func Build(ctx context.Context, repoDir, benchDir string) error {
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", BinPath(benchDir), "./cmd/postgres-dba-mcp")
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", BinPath(benchDir), "./cmd/postgres-steward-mcp")
 	cmd.Dir = repoDir
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build postgres-dba-mcp: %w: %s", err, out)
+		return fmt.Errorf("build postgres-steward-mcp: %w: %s", err, out)
 	}
 	return nil
 }
 
 // Linux image: what ships to containers, built with the tags and flags of .goreleaser.yaml.
 const (
-	// ImageTag is the local tag of the postgres-dba-mcp image built by BuildLinux.
-	ImageTag = "postgres-dba-mcp:bench"
+	// ImageTag is the local tag of the postgres-steward-mcp image built by BuildLinux.
+	ImageTag = "postgres-steward-mcp:bench"
 	// buildImage compiles the linux binary. It is Alpine, so the C toolchain is musl and the architecture the host's Docker.
 	buildImage = "golang:1.26-alpine"
 )
@@ -198,7 +198,7 @@ func daemonPlatform(ctx context.Context) (string, error) {
 // .git of a git worktree points outside the mounted folder.
 func linuxBuildArgs(repoDir, outDir string) []string {
 	script := `apk add --no-cache gcc musl-dev >/dev/null && go build -buildvcs=false -trimpath -tags pgquery_cgo,netgo,osusergo ` +
-		`-ldflags '-s -w -linkmode=external -extldflags "-static -s"' -o /out/postgres-dba-mcp ./cmd/postgres-dba-mcp`
+		`-ldflags '-s -w -linkmode=external -extldflags "-static -s"' -o /out/postgres-steward-mcp ./cmd/postgres-steward-mcp`
 	return []string{"run", "--rm", "-e", "CGO_ENABLED=1",
 		"-v", repoDir + ":/src:ro", "-v", outDir + ":/out", "-v", "pgmcp-gocache:/root/.cache/go-build", "-v", "pgmcp-gomod:/go/pkg/mod",
 		"-w", "/src", buildImage, "sh", "-c", script}
@@ -247,7 +247,7 @@ func ImageExists(ctx context.Context) bool {
 	return exec.CommandContext(ctx, "docker", "image", "inspect", ImageTag).Run() == nil
 }
 
-// DBAImage returns the spec of the postgres-dba-mcp image in restricted mode on the bench network, started like
+// DBAImage returns the spec of the postgres-steward-mcp image in restricted mode on the bench network, started like
 // Crystal. uri is the database as the container sees it.
 func DBAImage(uri string) Spec {
 	name := fmt.Sprintf("bench-dba-%d-%d", os.Getpid(), time.Now().UnixNano()%1_000_000)

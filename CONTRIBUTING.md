@@ -59,9 +59,9 @@ A number in `README.md` or `BENCHMARK.md` is the output of a run on a commit of 
 2. Expose `Register(*server.Registry)`, which calls `r.Add(server.Tool{...})` for each tool: group, title, definition with an explicit input schema (arrays declare `items`), and a handler that returns text or an error. Tools return text only: no `structuredContent`, no `outputSchema`.
 3. Compute a Go struct in the handler and render it in a `render.go` that uses only `internal/format`. Output is English, numbers use a decimal point, and every result is bounded (`--max-rows`, `--max-bytes`, `--max-cell`) and ends with the footer.
 4. Put diagnostic SQL in embedded `.sql` files. For each file taken from crystaldba, add a line to `NOTICE`.
-5. Add one `Register` line to `registerTools` in `cmd/postgres-dba-mcp/tools.go`.
+5. Add one `Register` line to `registerTools` in `cmd/postgres-steward-mcp/tools.go`.
 6. Write the tests: unit tests next to the code (tables with `t.Run`, test data in `testdata/`), and integration tests behind the `integration` build tag, against the fixture. A seed file `testdata/seed/NN_<change>.sql` creates objects in its own schema, never in `public`.
-7. Add the tool to the README (tools section) and, if it differs from crystaldba 0.3.0, to `MIGRATION.md`. `go test ./cmd/postgres-dba-mcp` fails when a registered tool or flag is missing from the README.
+7. Add the tool to the README (tools section) and, if it differs from crystaldba 0.3.0, to `MIGRATION.md`. `go test ./cmd/postgres-steward-mcp` fails when a registered tool or flag is missing from the README.
 
 Rules that apply everywhere: wrap errors with context and test them with `errors.Is` / `errors.As`; `ctx context.Context` is the first parameter of anything doing I/O; a doc comment on every exported identifier; no connection state outside `internal/db`; no mock of the database.
 
@@ -75,11 +75,11 @@ A `VOLATILE` function an extension owns is refused in restricted mode until it i
 
 ## Package map
 
-One line per package under `cmd/` and `internal/`. `cmd/postgres-dba-mcp/docs_test.go` checks that every directory holding Go files appears here.
+One line per package under `cmd/` and `internal/`. `cmd/postgres-steward-mcp/docs_test.go` checks that every directory holding Go files appears here.
 
 | Package | Owns |
 |---|---|
-| `cmd/postgres-dba-mcp` | The binary: `main`, version, the `setup` and `role` dispatch, the `--require-observer` check, the transport choice, and `tools.go`, the list of tool packages to register. |
+| `cmd/postgres-steward-mcp` | The binary: `main`, version, the `setup` and `role` dispatch, the `--require-observer` check, the transport choice, and `tools.go`, the list of tool packages to register. |
 | `internal/config` | The command line and environment turned into a validated `Config`. |
 | `internal/db` | The only holder of a database connection: a lazy bounded pool, the read-only and read-write transaction runners, session settings, connection cleanup and the role audit, with the count of tables the role reads. |
 | `internal/explain` | The `explain_query` tool: plan summary, verbose plan, hypothetical indexes, always in a rolled-back read-only transaction, through the function gate in restricted mode. |

@@ -3,8 +3,8 @@ package schema
 import (
 	"strconv"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 func renderSchemas(res schemaList, cfg *config.Config) (string, error) {

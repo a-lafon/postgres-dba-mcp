@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 // inputError is a problem with the arguments or a missing object. Its text reaches the client unchanged.

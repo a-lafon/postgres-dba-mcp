@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 )
 
 // maxErrorBytes caps a rendered error.
@@ -82,7 +82,7 @@ func accessHint(pe *pgconn.PgError, role string) string {
 			return ""
 		}
 		return fmt.Sprintf("role %s may not read %s. A DBA can open the whole table with GRANT SELECT ON %s TO %s "+
-			"(schema-qualified, with USAGE on its schema; postgres-dba-mcp role --table prints both). "+
+			"(schema-qualified, with USAGE on its schema; postgres-steward-mcp role --table prints both). "+
 			"The rows of that table will then be sent to the model provider with the tool results.",
 			role, m[1], pgx.Identifier{m[1]}.Sanitize(), pgx.Identifier{role}.Sanitize())
 	case pe.Code == "53300" && strings.Contains(pe.Message, "for role"):

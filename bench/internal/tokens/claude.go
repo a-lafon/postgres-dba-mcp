@@ -14,7 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 // maxClaudeText is the largest text counted through claude -p; above it the count is an estimate.

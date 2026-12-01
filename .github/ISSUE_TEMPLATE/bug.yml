@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `postgres-dba-mcp --version`.
+      description: Output of `postgres-steward-mcp --version`.
     validations:
       required: true
   - type: dropdown

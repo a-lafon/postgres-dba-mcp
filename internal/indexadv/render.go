@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 const (

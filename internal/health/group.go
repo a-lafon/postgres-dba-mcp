@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 // template replaces the partition's table name in an index name by "<partition>", so that the same index of every

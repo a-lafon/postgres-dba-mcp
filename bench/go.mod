@@ -1,4 +1,4 @@
-module github.com/a-lafon/postgres-dba-mcp/bench
+module github.com/a-lafon/postgres-steward-mcp/bench
 
 go 1.26.0
 

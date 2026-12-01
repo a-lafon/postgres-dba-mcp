@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgpassfile"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/skills"
+	"github.com/a-lafon/postgres-steward-mcp/skills"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -218,7 +218,7 @@ func TestServerCommand(t *testing.T) {
 		}
 	}
 	cmd, err := serverCommand("0.5.0", env("npm"))
-	if err != nil || strings.Join(cmd, " ") != "npx -y postgres-dba-mcp@0.5.0" && runtime.GOOS != "windows" {
+	if err != nil || strings.Join(cmd, " ") != "npx -y postgres-steward-mcp@0.5.0" && runtime.GOOS != "windows" {
 		t.Errorf("npm: %v %v", cmd, err)
 	}
 	exe, _ := os.Executable()
@@ -288,11 +288,11 @@ func fakeCLI(t *testing.T, cli, body string) string {
 func TestRegisterCodexArguments(t *testing.T) {
 	dir := fakeCLI(t, "codex", "exit 0")
 	env := map[string]string{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/p"}
-	if err := registerCodex(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+	if err := registerCodex(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-steward-mcp@1.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "codex.log"))
-	if want := "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/d --env PGPASSFILE=/p -- npx -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
+	if want := "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/d --env PGPASSFILE=/p -- npx -y postgres-steward-mcp@1.0.0\n"; string(b) != want {
 		t.Errorf("got %q, want %q", b, want)
 	}
 }
@@ -355,11 +355,11 @@ func TestRegisterCopilot(t *testing.T) {
 func TestRegisterGeminiArguments(t *testing.T) {
 	dir := fakeCLI(t, "gemini", "exit 0")
 	env := map[string]string{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/p"}
-	if err := registerGemini(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+	if err := registerGemini(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-steward-mcp@1.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
-	if want := "ARGS mcp add -s user --env=DATABASE_URI=postgres://u@h/d --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
+	if want := "ARGS mcp add -s user --env=DATABASE_URI=postgres://u@h/d --env=PGPASSFILE=/p pg npx -- -y postgres-steward-mcp@1.0.0\n"; string(b) != want {
 		t.Errorf("got %q, want %q", b, want)
 	}
 }
@@ -369,11 +369,11 @@ func TestRegisterGeminiArguments(t *testing.T) {
 func TestRegisterGeminiURIWithEqualsSign(t *testing.T) {
 	for _, uri := range []string{"postgres://u@h/d?sslmode=require&application_name=x", "postgres://h/d?sslmode=require"} {
 		dir := fakeCLI(t, "gemini", "exit 0")
-		if err := registerGemini(context.Background(), nil, "pg", map[string]string{"DATABASE_URI": uri, "PGPASSFILE": "/p"}, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+		if err := registerGemini(context.Background(), nil, "pg", map[string]string{"DATABASE_URI": uri, "PGPASSFILE": "/p"}, []string{"npx", "-y", "postgres-steward-mcp@1.0.0"}); err != nil {
 			t.Fatal(err)
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
-		if want := "ARGS mcp add -s user --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0 " + uri + "\n"; string(b) != want {
+		if want := "ARGS mcp add -s user --env=PGPASSFILE=/p pg npx -- -y postgres-steward-mcp@1.0.0 " + uri + "\n"; string(b) != want {
 			t.Errorf("got %q, want %q", b, want)
 		}
 	}

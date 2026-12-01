@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 // renderJudge writes the answer-quality section: per task, the pairs each server won or tied, the mean scores per

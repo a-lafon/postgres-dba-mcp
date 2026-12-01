@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "pg": {
-      "command": "bench/bin/postgres-dba-mcp",
+      "command": "bench/bin/postgres-steward-mcp",
       "args": ["--access-mode=restricted"],
       "env": { "DATABASE_URI": "postgres://bench_ro:bench@localhost:55433/bench" }
     }

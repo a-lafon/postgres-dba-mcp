@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
 )
 
 // Thresholds, taken from crystaldba/postgres-mcp 0.3.0 except the dead rows ones. They are variables so that

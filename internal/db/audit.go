@@ -9,14 +9,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
 )
 
 const auditTimeout = 30 * time.Second
 
 // auditLabel marks the statements of the role audit, so that pg_stat_statements shows where they come from. It sits
 // inside the statement: PostgreSQL 18 drops a comment that precedes it.
-const auditLabel = "/* role audit of postgres-dba-mcp, once after the first connection */"
+const auditLabel = "/* role audit of postgres-steward-mcp, once after the first connection */"
 
 // userRelations filters pg_class c joined to pg_namespace n down to the tables, views and foreign tables of the
 // database's own schemas.

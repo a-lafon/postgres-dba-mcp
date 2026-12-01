@@ -1,10 +1,10 @@
 #!/bin/sh
-# Installs the postgres-dba-mcp binary from a GitHub release, without Homebrew:
+# Installs the postgres-steward-mcp binary from a GitHub release, without Homebrew:
 #
-#   curl -fsSL https://raw.githubusercontent.com/a-lafon/postgres-dba-mcp/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/a-lafon/postgres-steward-mcp/main/install.sh | sh
 #
 # It downloads the archive for this OS and architecture, checks it against the
-# release's checksums.txt, and puts postgres-dba-mcp in
+# release's checksums.txt, and puts postgres-steward-mcp in
 # POSTGRES_DBA_MCP_INSTALL_DIR (default ~/.local/bin). POSTGRES_DBA_MCP_VERSION
 # picks a release tag, such as v0.1.0 (default: the latest).
 #
@@ -13,8 +13,8 @@
 
 set -eu
 
-repo=a-lafon/postgres-dba-mcp
-bin=postgres-dba-mcp
+repo=a-lafon/postgres-steward-mcp
+bin=postgres-steward-mcp
 
 fail() {
 	echo "$bin install: $*" >&2

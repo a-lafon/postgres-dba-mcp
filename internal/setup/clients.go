@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/skills"
+	"github.com/a-lafon/postgres-steward-mcp/skills"
 )
 
 // client is an AI client that setup configures through its own command line.
@@ -247,7 +247,7 @@ func redact(text, dsn string) string {
 // marker is the file setup puts in every skill directory it writes, holding the name of that directory and the version.
 // setup replaces or removes only a directory whose marker names it: never a skill of the same name the user wrote,
 // nor a copy the user made under another name (cp -R copies the marker too).
-const marker = ".postgres-dba-mcp"
+const marker = ".postgres-steward-mcp"
 
 // ownedBySetup reports whether the directory name in dir is a skill that setup wrote there.
 func ownedBySetup(dir, name string) bool {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 )
 
 func TestDDL(t *testing.T) {

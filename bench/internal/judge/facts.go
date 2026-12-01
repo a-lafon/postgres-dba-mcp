@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/agent"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/agent"
 )
 
 // Facts returns the reference facts the judge checks the answers of a task against. They come from the bench

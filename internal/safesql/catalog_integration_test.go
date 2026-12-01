@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 // TestCatalogVolatileClassified fails when a volatile function of pg_catalog is neither denied nor reviewed, for

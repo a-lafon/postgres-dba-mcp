@@ -1,5 +1,5 @@
 -- Exposure proof, step 1: the objects that hold the sentinels. Run as a superuser by `go run ./cmd/bench exposure`,
--- on the fixture service, before the roles of the server are created by `postgres-dba-mcp role` (roles.sql follows).
+-- on the fixture service, before the roles of the server are created by `postgres-steward-mcp role` (roles.sql follows).
 -- Every sentinel value starts with "sntl": a case passes its exact value to the runner, which looks for it in the
 -- tool result. Re-running drops everything first.
 

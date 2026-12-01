@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 // open builds a DB for dsn, closed at cleanup. The role audit is not awaited.
@@ -171,7 +171,7 @@ func TestSessionSettings(t *testing.T) {
 			"SELECT current_setting('idle_in_transaction_session_timeout')": "1min",
 			"SELECT current_setting('bytea_output')":                        "hex",
 			"SELECT current_setting('statement_timeout')":                   "30s",
-			"SELECT current_setting('application_name')":                    "postgres-dba-mcp",
+			"SELECT current_setting('application_name')":                    "postgres-steward-mcp",
 		} {
 			if got := scalar[string](t, d, sql); got != want {
 				t.Errorf("%s = %q, want %q", sql, got, want)
@@ -469,7 +469,7 @@ func TestPoolBound(t *testing.T) {
 			default:
 			}
 			var n int
-			if err := sampler.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-dba-mcp' AND datname = $1", dbname).Scan(&n); err == nil && n > max {
+			if err := sampler.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-steward-mcp' AND datname = $1", dbname).Scan(&n); err == nil && n > max {
 				max = n
 			}
 		}
@@ -577,7 +577,7 @@ func TestLazyConnection(t *testing.T) {
 	a := admin(t)
 	count := func() int {
 		var n int
-		if err := a.QueryRow(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-dba-mcp' AND datname = $1", dbname).Scan(&n); err != nil {
+		if err := a.QueryRow(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-steward-mcp' AND datname = $1", dbname).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

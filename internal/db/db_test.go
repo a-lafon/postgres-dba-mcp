@@ -20,7 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
 )
 
 // captureLog replaces the log writer for the test and returns what was written.
@@ -81,8 +81,8 @@ func TestPoolConfig(t *testing.T) {
 			if pc.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeExec {
 				t.Errorf("exec mode = %v, want QueryExecModeExec", pc.ConnConfig.DefaultQueryExecMode)
 			}
-			if got := pc.ConnConfig.RuntimeParams; len(got) != 1 || got["application_name"] != "postgres-dba-mcp" {
-				t.Errorf("RuntimeParams = %v, want only application_name=postgres-dba-mcp", got)
+			if got := pc.ConnConfig.RuntimeParams; len(got) != 1 || got["application_name"] != "postgres-steward-mcp" {
+				t.Errorf("RuntimeParams = %v, want only application_name=postgres-steward-mcp", got)
 			}
 			if pc.MaxConns != 5 || pc.MinConns != 0 || pc.MinIdleConns != 0 {
 				t.Errorf("conns max/min/minIdle = %d/%d/%d, want 5/0/0", pc.MaxConns, pc.MinConns, pc.MinIdleConns)

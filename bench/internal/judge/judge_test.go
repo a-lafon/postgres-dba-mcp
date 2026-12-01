@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/agent"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/tokens"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/agent"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/tokens"
 )
 
 const okReply = `{"a": {"correctness": 4, "completeness": 3, "actionability": 5, "errors": ["wrong name"]}, "b": {"correctness": 2, "completeness": 2, "actionability": 2, "errors": []}, "winner": "A", "reason": "A is right."}`

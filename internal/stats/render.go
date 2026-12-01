@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 // queryCap is the length at which a query text is shortened, whatever --max-cell says.

@@ -64,7 +64,7 @@ COMMIT;
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("script ends with:\n%s\nwant:\n%s", out[strings.LastIndex(out, "-- A role that"):], want)
 	}
-	if !strings.HasPrefix(out, "-- Role of postgres-dba-mcp, observer with 3 table(s) opened.\n") {
+	if !strings.HasPrefix(out, "-- Role of postgres-steward-mcp, observer with 3 table(s) opened.\n") {
 		t.Errorf("header: %q", out[:80])
 	}
 }
