@@ -75,13 +75,13 @@ type scanToken struct {
 }
 
 // scan runs the lexer of the parser on sql. Strings, quoted identifiers, dollar quotes and comments are single
-// tokens, so no caller has to re-implement the lexical rules.
+// tokens, so no caller has to re-implement the lexical rules. Lexer failures come back as *parseError.
 func scan(sql string) ([]scanToken, error) {
 	Warm()
 	<-warmReady
 	res, err := pgquery.Scan(sql)
 	if err != nil {
-		return nil, fmt.Errorf("scan: %w", err)
+		return nil, &parseError{Msg: err.Error(), Pos: cursorPos(err)}
 	}
 	toks := make([]scanToken, len(res.Tokens))
 	for i, t := range res.Tokens {

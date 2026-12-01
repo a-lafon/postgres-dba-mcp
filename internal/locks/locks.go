@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
+	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
 	"github.com/a-lafon/postgres-dba-mcp/internal/server"
 )
 
@@ -78,6 +79,10 @@ func read(ctx context.Context, run readOnlyRunner) (snapshot, error) {
 			if err := rs.Scan(&r.blockedPID, &r.waiting, &r.lock, &r.blockingPID, &r.blockingState,
 				&r.txAge, &r.blockingQuery, &s.hasStats, &s.role, &r.txSeconds); err != nil {
 				return err
+			}
+			if r.blockingQuery != nil {
+				q := safesql.EraseLiterals(*r.blockingQuery)
+				r.blockingQuery = &q
 			}
 			s.rows = append(s.rows, r)
 		}
