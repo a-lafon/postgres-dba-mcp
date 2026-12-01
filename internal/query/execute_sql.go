@@ -132,10 +132,12 @@ func (x *executor) timeoutHint(err error) error {
 // difference for someone whose previous server ran in that mode by default. Parsing to exactly one
 // statement is the condition, since that is all unrestricted mode asks of a statement. A denied
 // function is the exception: those are denied because a read-only transaction does not stop them, so
-// naming the flag that drops that transaction would advise undoing the protection just refused.
+// naming the flag that drops that transaction would advise undoing the protection just refused. The same
+// holds for the views of other sessions' query texts, which the message already points to a tool for.
 func unrestrictedHint(sql string, err error) error {
 	var denied *safesql.DeniedFuncError
-	if errors.As(err, &denied) {
+	var activity *safesql.ActivityError
+	if errors.As(err, &denied) || errors.As(err, &activity) {
 		return err
 	}
 	if count, _, cErr := safesql.Classify(sql); cErr != nil || count != 1 {

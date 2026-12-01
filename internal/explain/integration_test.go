@@ -205,6 +205,8 @@ func TestRefusals(t *testing.T) {
 		{"delete restricted", config.Restricted, map[string]any{"sql": "DELETE FROM orders"}, "ERROR: restricted mode:"},
 		{"denied function", config.Restricted, map[string]any{"sql": "SELECT * FROM pg_read_file('/etc/passwd')"},
 			"ERROR: restricted mode: function pg_read_file() is not allowed"},
+		{"activity view", config.Restricted, map[string]any{"sql": "SELECT query FROM pg_stat_activity"},
+			"ERROR: restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows them"},
 		{"nested explain", config.Restricted, map[string]any{"sql": "EXPLAIN SELECT 1"},
 			"ERROR: pass the query without EXPLAIN; use the analyze and verbose parameters instead"},
 		{"unknown column", config.Restricted, map[string]any{"sql": "SELECT nme FROM events"},
