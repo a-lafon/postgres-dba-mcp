@@ -69,7 +69,7 @@ Values keep their PostgreSQL text form, `NULL` (`\N`) stays distinct from an emp
 
 ## Install
 
-One command checks the database, registers the server with Claude Code, Codex and Gemini CLI, and installs the [skills](#skills):
+One command checks the database, registers the server with Claude Code, Codex, Copilot CLI and Gemini CLI, and installs the [skills](#skills):
 
 ```sh
 npx -y postgres-dba-mcp setup
@@ -115,7 +115,7 @@ Check the install with `postgres-dba-mcp --version`. When the shell does not fin
 
 ## Setup
 
-`setup` configures the server for you, in Claude Code, Codex and Gemini CLI, and asks only for what it cannot guess:
+`setup` configures the server for you, in Claude Code, Codex, GitHub Copilot CLI and Gemini CLI, and asks only for what it cannot guess:
 
 ```
 $ npx -y postgres-dba-mcp setup
@@ -137,10 +137,10 @@ Install the 4 DBA skills? [Y/n]
 In order, it:
 
 1. connects to the database and checks the role, before writing anything: a wrong password or a refused option stops it there. It warns when the role can write to a table or create objects, when it is a superuser or holds a powerful built-in role, and when `pg_stat_statements` or `hypopg` is missing (some tools and skill steps then do not work);
-2. configures every client whose command is on the `PATH` (`claude`, `codex`, `gemini`);
+2. configures every client whose command is on the `PATH` (`claude`, `codex`, `copilot`, `gemini`);
 3. stores the password in the [pgpass file](#credentials-outside-the-uri) (`~/.pgpass`, `%APPDATA%\postgresql\pgpass.conf` on Windows, or `PGPASSFILE`), readable by you only, and checks that the server connects without a password in its URI. The client configurations then hold the URI without the password. The line goes first in the file, since the first matching line wins; a password given as `?password=` is moved there too, and a `PGPASSFILE` set when you run `setup` is recorded in the entry, because a client started from a desktop or an IDE does not inherit it;
-4. registers the server through each client's own command (`claude mcp add -s user`, `codex mcp add`, `gemini mcp add -s user`). Started with `npx`, it registers `npx -y postgres-dba-mcp@<this version>`, so that the server and the skills stay the same version; started from an installed binary, it registers that binary's path;
-5. copies the [skills](#skills) into `~/.claude/skills`, `~/.codex/skills` and `~/.gemini/skills` (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the first two; `GEMINI_CLI_HOME` stands for `~` in the third). It never replaces a skill directory of the same name that it did not write.
+4. registers the server through each client's own command (`claude mcp add -s user`, `codex mcp add`, `copilot mcp add`, `gemini mcp add -s user`). Started with `npx`, it registers `npx -y postgres-dba-mcp@<this version>`, so that the server and the skills stay the same version; started from an installed binary, it registers that binary's path;
+5. copies the [skills](#skills) into `~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills` and `~/.gemini/skills` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `COPILOT_HOME` move the first three; `GEMINI_CLI_HOME` stands for `~` in the last). It never replaces a skill directory of the same name that it did not write.
 
 Gemini CLI 0.71 keeps an environment value only up to its first `=`, so `setup` does not register a URI with options such as `?sslmode=require` there: it says so, and `--print` gives the entry to add to `~/.gemini/settings.json` by hand. Gemini CLI connects to no MCP server, user-level ones included, in a folder you have not trusted.
 
@@ -150,7 +150,7 @@ The pgpass file keeps the password out of the client configurations, which are e
 
 | Flag | |
 |---|---|
-| `--client` | comma list of clients to configure, `claude`, `codex` and `gemini` (default: every one found) |
+| `--client` | comma list of clients to configure, `claude`, `codex`, `copilot` and `gemini` (default: every one found) |
 | `--name` | name of the server entry (default `postgres-dba`) |
 | `--password-stdin` | read the password from standard input |
 | `--inline` | keep the password in the client configuration, in plain text, instead of the pgpass file |
@@ -203,7 +203,7 @@ Four agent skills, in [`skills/`](skills), each a `SKILL.md` that the client loa
 | [`pg-incident`](skills/pg-incident/SKILL.md) | the database is slow or blocked now | finds the root of a blocking chain, not its victims; gives `pg_cancel_backend` / `pg_terminate_backend` for a person to run |
 | [`pg-migration-review`](skills/pg-migration-review/SKILL.md) | a migration is about to run in production | the lock each statement takes, the table sizes, the open transactions it would wait behind, and the safe rewrite |
 
-`setup` installs them. By hand, copy each directory of `skills/` into your client's skills directory (`~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`, …). They need this server to be configured; none of them writes to the database.
+`setup` installs them. By hand, copy each directory of `skills/` into your client's skills directory (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/skills`, …). They need this server to be configured; none of them writes to the database.
 
 ## Quick start with Claude Code
 

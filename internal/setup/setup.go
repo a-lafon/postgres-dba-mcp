@@ -33,12 +33,12 @@ import (
 const Usage = `Usage: postgres-dba-mcp setup [flags] [DATABASE_URI]
 
 Checks the database URI, stores its password in the pgpass file, registers the server
-with the AI clients found on the PATH (Claude Code, Codex, Gemini CLI) and installs
-the DBA skills.
+with the AI clients found on the PATH (Claude Code, Codex, Copilot CLI,
+Gemini CLI) and installs the DBA skills.
 Asks for what is missing; run it again to update the server version and the skills.
 
 Flags:
-  --client          comma list of clients to configure: claude, codex, gemini (default: every one found)
+  --client          comma list of clients to configure: claude, codex, copilot, gemini (default: every one found)
   --name            name of the server entry (default postgres-dba)
   --password-stdin  read the password from standard input
   --inline          keep the password in the client configuration instead of the pgpass file
@@ -126,7 +126,7 @@ func onInterrupt(sig <-chan os.Signal, restore func(), stderr io.Writer, exit fu
 		for !critical.TryLock() {
 			select {
 			case <-sig:
-				_, _ = fmt.Fprintln(stderr, "stopped during a step: check the entry with claude mcp list, and run setup again")
+				_, _ = fmt.Fprintln(stderr, "stopped during a step: check the entry with the mcp list command of the client, and run setup again")
 				break wait
 			case <-time.After(50 * time.Millisecond):
 			}

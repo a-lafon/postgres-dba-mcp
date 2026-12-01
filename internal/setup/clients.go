@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -30,6 +31,7 @@ type client struct {
 var clients = []*client{
 	{name: "claude", label: "Claude Code", cli: "claude", homeEnv: "CLAUDE_CONFIG_DIR", homeDefault: ".claude", register: registerClaude},
 	{name: "codex", label: "Codex", cli: "codex", homeEnv: "CODEX_HOME", homeDefault: ".codex", register: registerCodex},
+	{name: "copilot", label: "Copilot CLI", cli: "copilot", homeEnv: "COPILOT_HOME", homeDefault: ".copilot", register: registerCopilot},
 	{name: "gemini", label: "Gemini CLI", cli: "gemini", homeEnv: "GEMINI_CLI_HOME", homeDefault: ".gemini", homeEnvIsHome: true, register: registerGemini},
 }
 
@@ -87,11 +89,46 @@ func (s *session) register(ctx context.Context, c *client, env map[string]string
 
 // registerCodex relies on codex mcp add, which replaces an entry of the same name.
 func registerCodex(ctx context.Context, _ func(string) string, name string, env map[string]string, command []string) error {
+	return runCLI(ctx, "codex", addArgs(name, env, command)...)
+}
+
+// addArgs returns the arguments of mcp add for codex and copilot, which take the same ones.
+func addArgs(name string, env map[string]string, command []string) []string {
 	args := []string{"mcp", "add", name}
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		args = append(args, "--env", k+"="+env[k])
 	}
-	return runCLI(ctx, "codex", append(append(args, "--"), command...)...)
+	return append(append(args, "--"), command...)
+}
+
+// registerCopilot replaces the entry in the user configuration the way registerClaude does, since copilot mcp add
+// refuses an existing name too. The previous entry is added back from its command, arguments and environment.
+func registerCopilot(ctx context.Context, getenv func(string) string, name string, env map[string]string, command []string) error {
+	dir := getenv("COPILOT_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dir = filepath.Join(home, ".copilot")
+	}
+	critical.Lock()
+	defer critical.Unlock()
+	return replaceEntry(name, configEntry(filepath.Join(dir, "mcp-config.json"), name),
+		func() error { return runCLI(ctx, "copilot", "mcp", "remove", name) },
+		func() error { return runCLI(ctx, "copilot", addArgs(name, env, command)...) },
+		func(old json.RawMessage) error {
+			// shortcut: drops the tools and timeout of the old entry; enough as long as setup writes neither.
+			var e struct {
+				Command string            `json:"command"`
+				Args    []string          `json:"args"`
+				Env     map[string]string `json:"env"`
+			}
+			if err := json.Unmarshal(old, &e); err != nil || e.Command == "" {
+				return errors.New("it is not a local server")
+			}
+			return runCLI(ctx, "copilot", addArgs(name, e.Env, append([]string{e.Command}, e.Args...))...)
+		})
 }
 
 // registerGemini relies on gemini mcp add, which replaces an entry of the same name, in the user scope rather than
@@ -119,19 +156,30 @@ func registerClaude(ctx context.Context, getenv func(string) string, name string
 	if err != nil {
 		return err
 	}
+	add := func(entry []byte) error {
+		return runCLI(ctx, "claude", "mcp", "add-json", "-s", "user", name, string(entry))
+	}
 	critical.Lock()
 	defer critical.Unlock()
-	old := claudeEntry(getenv, name)
+	return replaceEntry(name, claudeEntry(getenv, name),
+		func() error { return runCLI(ctx, "claude", "mcp", "remove", "-s", "user", name) },
+		func() error { return add(entry) },
+		func(old json.RawMessage) error { return add(old) })
+}
+
+// replaceEntry removes the entry name when old holds one, and adds the new one; if the add fails it adds old back,
+// so that a failed run never leaves the user without a server. The caller holds critical.
+func replaceEntry(name string, old json.RawMessage, remove, add func() error, addOld func(json.RawMessage) error) error {
 	if old != nil {
-		if err := runCLI(ctx, "claude", "mcp", "remove", "-s", "user", name); err != nil {
+		if err := remove(); err != nil {
 			return err
 		}
 	}
-	addErr := runCLI(ctx, "claude", "mcp", "add-json", "-s", "user", name, string(entry))
+	addErr := add()
 	if addErr == nil || old == nil {
 		return addErr
 	}
-	if err := runCLI(ctx, "claude", "mcp", "add-json", "-s", "user", name, string(old)); err != nil {
+	if err := addOld(old); err != nil {
 		return fmt.Errorf("%w\nthe previous entry %q was removed and could not be added back: %v", addErr, name, err)
 	}
 	return fmt.Errorf("%w\nthe previous entry %q is unchanged", addErr, name)
@@ -148,7 +196,13 @@ func claudeEntry(getenv func(string) string, name string) json.RawMessage {
 		}
 		dir = home
 	}
-	b, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
+	return configEntry(filepath.Join(dir, ".claude.json"), name)
+}
+
+// configEntry returns the entry name under mcpServers in the JSON file path, or nil when there is none or the file
+// cannot be read.
+func configEntry(path, name string) json.RawMessage {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
