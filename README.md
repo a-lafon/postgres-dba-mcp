@@ -313,9 +313,13 @@ GRANT pg_read_all_stats TO pgdba_ro;                      -- pg_stat_statements 
 GRANT USAGE ON SCHEMA public TO pgdba_ro;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO pgdba_ro;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO pgdba_ro;   -- tables created later
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO pgdba_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO pgdba_ro;   -- sequences created later
 ```
 
-Without `pg_read_all_stats`, `analyze_locks` still reports the pids, the locks and the chains, but the waits, states, transaction ages and query texts of other roles' sessions come back as `\N` and it says so in a `-- session details hidden: grant pg_read_all_stats to <role> …` line. From PostgreSQL 15 on, a `NOINHERIT` member of `pg_read_all_stats` reads nothing either, and is reported the same way; PostgreSQL 14 grants it on membership alone. Either way the line appears only when the report really hides something.
+The sequence grants let the sequence check of `analyze_db_health` read `last_value`; without them it reports `! <n> sequences not checked` on every database with a serial or identity column.
+
+Without `pg_read_all_stats`, `analyze_locks` still reports the pids, the locks and the chains, but the waits, states, transaction ages and query texts of other roles' sessions come back as `\N` and it says so in a `-- session details hidden: grant pg_read_all_stats to <role> …` line. From PostgreSQL 15 on, a `NOINHERIT` member of `pg_read_all_stats` reads nothing either, and is reported the same way; PostgreSQL 14 grants it on membership alone. Either way the line appears only when the report really hides something. In the same case, `analyze_db_health` reports the sessions whose state it cannot read instead of counting them as not idle in transaction, and `analyze_workload_indexes` counts the statement texts it cannot read instead of trying to plan them.
 
 Repeat the `USAGE`, `SELECT` and `ALTER DEFAULT PRIVILEGES` lines for every other schema the agent should see. After the first connection the server warns on stderr when the role is a superuser, bypasses row-level security, owns tables, or belongs to a powerful built-in role (`pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`, `pg_signal_backend`, `rds_superuser`, `azure_pg_admin`). It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
 

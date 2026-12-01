@@ -106,6 +106,21 @@ func loadWorkload(ctx context.Context, tx pgx.Tx) ([]*query, error) {
 	return qs, nil
 }
 
+// maskedText is the query text pg_stat_statements returns, instead of the text, to a role lacking pg_read_all_stats.
+const maskedText = "<insufficient privilege>"
+
+// withoutMasked sets aside the statements whose text is masked, which no planner can read, and counts them.
+func withoutMasked(qs []*query) (kept []*query, masked int) {
+	for _, q := range qs {
+		if q.SQL == maskedText {
+			masked++
+			continue
+		}
+		kept = append(kept, q)
+	}
+	return kept, masked
+}
+
 // intake keeps the queries that are a single SELECT, labels them Q1, Q2, ... by input position and reports the
 // others. In restricted mode the safesql policy applies; in unrestricted mode only the statement kind does.
 func intake(cfg *config.Config, policy *safesql.Policy, qs []*query) (kept []*query, skipped []skip) {

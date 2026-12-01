@@ -1,5 +1,6 @@
 -- Readable sequences with the share of their range already used and the column that owns them.
--- last_value is NULL for a sequence never used or not readable by the role: those rows are left out.
+-- last_value is NULL for a sequence never used or not readable by the role: those rows are left out, and
+-- sequences_unreadable.sql counts the unreadable ones.
 -- The range is the sequence's, cut down to the owning column's when that is smallint or integer (a bigint sequence
 -- can feed an integer column); data_type then names the column's type.
 SELECT

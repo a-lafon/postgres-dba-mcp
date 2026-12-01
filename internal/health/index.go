@@ -17,6 +17,9 @@ var indexesSQL string
 //go:embed index_bloat.sql
 var indexBloatSQL string
 
+//go:embed index_unestimated.sql
+var indexUnestimatedSQL string
+
 //go:embed unused_indexes.sql
 var unusedIndexesSQL string
 
@@ -51,6 +54,11 @@ type indexResult struct {
 	Unused     []unusedIndex // largest first
 	StatsSince time.Time     // start of the window Unused[].Scans counts over, zero when Unused is empty
 	StatsDays  int           // whole days from StatsSince to the check, by the database clock, zero when Unused is empty
+
+	// Btree indexes above the bloat threshold whose bloat could not be estimated: a key column whose statistics
+	// the role may not read, or that has none.
+	Unreadable, Unanalysed int64
+	Role                   string
 }
 
 func checkIndex(ctx context.Context, tx pgx.Tx) (result, error) {
@@ -75,6 +83,10 @@ func checkIndex(ctx context.Context, tx pgx.Tx) (result, error) {
 		return
 	})
 	if err != nil {
+		return nil, fmt.Errorf("index bloat: %w", err)
+	}
+
+	if err := tx.QueryRow(ctx, indexUnestimatedSQL, bloatMinBytes).Scan(&res.Unreadable, &res.Unanalysed, &res.Role); err != nil {
 		return nil, fmt.Errorf("index bloat: %w", err)
 	}
 

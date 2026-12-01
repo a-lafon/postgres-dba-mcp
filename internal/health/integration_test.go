@@ -5,6 +5,7 @@ package health
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -493,5 +494,134 @@ func TestSequenceSingleValueRange(t *testing.T) {
 	}
 	if !strings.Contains(text, "public.beyond_seq (public.narrow_two.c, integer): 100.0% used") {
 		t.Errorf("the sequence that already overflows its column is missing:\n%s", text)
+	}
+}
+
+// loginRole creates the login role name with the fixture's password, drops it when the test ends, and returns the
+// DSN of base for it. A database the role holds privileges in must be created after it, so that it is dropped first.
+func loginRole(t *testing.T, base, name string) string {
+	t.Helper()
+	exec(t, admin(t, testpg.Admin(t)), "CREATE ROLE "+name+" LOGIN PASSWORD 'pgdba'")
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), testpg.Admin(t))
+		if err != nil {
+			t.Errorf("drop role %s: %v", name, err)
+			return
+		}
+		defer func() { _ = c.Close(context.Background()) }()
+		if _, err := c.Exec(context.Background(), "DROP ROLE "+name); err != nil {
+			t.Errorf("drop role %s: %v", name, err)
+		}
+	})
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(name, "pgdba")
+	return u.String()
+}
+
+// Without pg_read_all_stats the state of other roles' sessions is NULL: an idle transaction cannot be counted,
+// and the check says so instead of reporting none.
+func TestConnectionHiddenSessions(t *testing.T) {
+	dsn := loginRole(t, testpg.RO(t), "health_nostats")
+	ctx := context.Background()
+	tx, err := admin(t, testpg.Admin(t)).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr := callHealth(t, dsn, str("connection"))
+	re := `^connection   ! \d+ of \d+ sessions hidden, idle in transaction not counted for them: grant pg_read_all_stats to health_nostats to read their state\n$`
+	if isErr || !regexp.MustCompile(re).MatchString(text) {
+		t.Errorf("hidden sessions not reported (error %v):\n%s", isErr, text)
+	}
+	// pgdba_ro holds pg_read_all_stats: it counts the idle transaction and sees no hidden session.
+	text, _ = callHealth(t, testpg.RO(t), str("connection"))
+	if m := regexp.MustCompile(`^connection   OK \(cluster: \d+ total, (\d+) idle in transaction\)\n$`).FindStringSubmatch(text); m == nil || m[1] == "0" {
+		t.Errorf("privileged role:\n%s", text)
+	}
+}
+
+// pg_stats shows a column only to a role that may select it: an index whose statistics are hidden, or whose table
+// was never analysed, cannot be estimated, and the check says so instead of leaving the index out.
+func TestBloatNotEstimated(t *testing.T) {
+	setVar(t, &bloatMinBytes, 1<<20)
+	observer := loginRole(t, testpg.RO(t), "health_observer")
+	name := testpg.TempDB(t)
+	a := admin(t, testpg.DSN(testpg.Admin(t), name))
+	exec(t, a, "GRANT pg_read_all_stats TO health_observer")
+	exec(t, a, "CREATE TABLE public.t (id integer, pad text)")
+	exec(t, a, "INSERT INTO public.t SELECT g, 'x' FROM generate_series(1, 200000) g")
+	exec(t, a, "CREATE INDEX t_id_idx ON public.t (id)")
+	exec(t, a, "DELETE FROM public.t WHERE id % 10 <> 0")
+	exec(t, a, "VACUUM ANALYZE public.t")
+	exec(t, a, "GRANT SELECT ON public.t TO pgdba_ro")
+
+	text, _ := callHealth(t, testpg.DSN(testpg.RO(t), name), str("index"))
+	if !regexp.MustCompile(`(?m)^index        ! bloated: public\.t_id_idx on public\.t, ~[\d.]+ MB wasted of [\d.]+ MB$`).MatchString(text) ||
+		strings.Contains(text, "not estimated") {
+		t.Errorf("readable index:\n%s", text)
+	}
+	text, _ = callHealth(t, testpg.DSN(observer, name), str("index"))
+	if want := "index        ! bloat not estimated for 1 index of 1.0 MB or more: statistics not readable by health_observer (estimating bloat needs SELECT on the indexed columns)"; !hasLine(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+
+	exec(t, a, "CREATE TABLE public.fresh (id integer) WITH (autovacuum_enabled = false)")
+	exec(t, a, "INSERT INTO public.fresh SELECT g FROM generate_series(1, 100000) g")
+	exec(t, a, "CREATE INDEX fresh_id_idx ON public.fresh (id)")
+	exec(t, a, "GRANT SELECT ON public.fresh TO pgdba_ro")
+	text, _ = callHealth(t, testpg.DSN(testpg.RO(t), name), str("index"))
+	if want := "             ! bloat not estimated for 1 index of 1.0 MB or more: no statistics on their columns, run ANALYZE on their tables"; !hasLine(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+}
+
+// With a column-level grant, pg_stats shows only some key columns of an index: an estimate from those alone
+// would count the hidden columns as zero bytes wide and report a compact index as bloated.
+func TestBloatPartialStatistics(t *testing.T) {
+	// Above the 1.6 MB a fresh 15 MB index is estimated to waste, below the 11 MB the partial estimate reported.
+	setVar(t, &bloatMinBytes, 4<<20)
+	partial := loginRole(t, testpg.RO(t), "health_partial")
+	name := testpg.TempDB(t)
+	a := admin(t, testpg.DSN(testpg.Admin(t), name))
+	exec(t, a, "CREATE TABLE public.t (a integer, b text)")
+	exec(t, a, "INSERT INTO public.t SELECT g, repeat('x', 40) || g FROM generate_series(1, 200000) g")
+	exec(t, a, "CREATE INDEX t_a_b_idx ON public.t (a, b)")
+	exec(t, a, "VACUUM ANALYZE public.t")
+	exec(t, a, "GRANT SELECT ON public.t TO pgdba_ro")
+	exec(t, a, "GRANT SELECT (a) ON public.t TO health_partial")
+
+	text, _ := callHealth(t, testpg.DSN(testpg.RO(t), name), str("index"))
+	if strings.Contains(text, "bloat") {
+		t.Errorf("compact index reported with every statistic readable:\n%s", text)
+	}
+	text, _ = callHealth(t, testpg.DSN(partial, name), str("index"))
+	if want := "index        ! bloat not estimated for 1 index of 4.0 MB or more: statistics not readable by health_partial (estimating bloat needs SELECT on the indexed columns)"; !hasLine(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+}
+
+// pg_sequences hides last_value both for a sequence never used and for one the role may not read: the first is
+// left out, the second is counted.
+func TestSequenceUnreadableCounted(t *testing.T) {
+	name := testpg.TempDB(t)
+	a := admin(t, testpg.DSN(testpg.Admin(t), name))
+	exec(t, a, "CREATE SEQUENCE public.unused_seq")
+	exec(t, a, "GRANT SELECT ON SEQUENCE public.unused_seq TO pgdba_ro")
+	text, _ := callHealth(t, testpg.DSN(testpg.RO(t), name), str("sequence"))
+	if text != "sequence     OK (no sequences)\n" {
+		t.Errorf("never used sequence:\n%s", text)
+	}
+	exec(t, a, "CREATE SEQUENCE public.full_seq MAXVALUE 100")
+	exec(t, a, "SELECT setval('public.full_seq', 95)")
+	text, _ = callHealth(t, testpg.DSN(testpg.RO(t), name), str("sequence"))
+	if text != "sequence     ! 1 sequence not checked: grant SELECT on the unreadable sequences to pgdba_ro\n" {
+		t.Errorf("unreadable sequence:\n%s", text)
 	}
 }
