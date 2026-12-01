@@ -64,23 +64,31 @@ func (e *DeniedFuncError) Error() string {
 // ActivityError is the refusal of a relation or function that returns the
 // query texts of other sessions. Like DeniedFuncError, unrestricted mode is
 // what lifts it, so no caller should suggest that mode.
-type ActivityError struct{ Name, Tool string }
+type ActivityError struct{ Name, Hint string }
 
 func (e *ActivityError) Error() string {
-	return fmt.Sprintf("restricted mode: %s is not allowed, since query texts carry the values of other sessions; "+
-		"%s shows them with literals and comments erased", e.Name, e.Tool)
+	return fmt.Sprintf("restricted mode: %s is not allowed, since query texts carry the values of other sessions; %s",
+		e.Name, e.Hint)
 }
 
+// The tools that answer what a refused relation is read for. A count of sessions by state reads no query
+// text, but telling it from a read of query in the parse tree is the analysis that missed field notation.
+const (
+	sessionsHint = "analyze_locks shows the lock waits and open transactions with literals and comments erased " +
+		"from their queries, analyze_db_health counts the sessions"
+	statementsHint = "get_top_queries shows them with literals and comments erased"
+)
+
 // activity maps the relations and functions that return other sessions' query texts, as path.Match
-// patterns of a lowercase name in any schema, to the tool that shows the same texts erased. The views and
-// functions of pg_stat_statements, pg_stat_monitor and pg_qualstats share their names.
-var activity = []struct{ pattern, tool string }{
-	{"pg_stat_activity", "analyze_locks"},
-	{"pg_stat_get_activity", "analyze_locks"},
-	{"pg_stat_get_backend_activity", "analyze_locks"},
-	{"pg_stat_statements", "get_top_queries"},
-	{"pg_stat_monitor*", "get_top_queries"},
-	{"pg_qualstats*", "get_top_queries"},
+// patterns of a lowercase name in any schema, to the tools that answer what they are read for. The views
+// and functions of pg_stat_statements, pg_stat_monitor and pg_qualstats share their names.
+var activity = []struct{ pattern, hint string }{
+	{"pg_stat_activity", sessionsHint},
+	{"pg_stat_get_activity", sessionsHint},
+	{"pg_stat_get_backend_activity", sessionsHint},
+	{"pg_stat_statements", statementsHint},
+	{"pg_stat_monitor*", statementsHint},
+	{"pg_qualstats*", statementsHint},
 }
 
 // activityRef returns the refusal of the first relation under n, or else of the first of calls, that activity
@@ -90,7 +98,7 @@ func activityRef(n any, calls []call) error {
 	try := func(name string) {
 		for _, a := range activity {
 			if found == nil && match(a.pattern, strings.ToLower(name)) {
-				found = &ActivityError{Name: name, Tool: a.tool}
+				found = &ActivityError{Name: name, Hint: a.hint}
 			}
 		}
 	}
