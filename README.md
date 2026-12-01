@@ -390,25 +390,30 @@ Each item below is a case of the proof in which the value appears.
 
 ## Sensitive columns
 
-Restricted mode prevents writes, not reads: any column the role can read can end up in the model's context. If some columns must stay out of reach, the role is the barrier. Create a dedicated role and grant it only what it may see, instead of `SELECT ON ALL TABLES`.
+`role --table` opens whole tables, and `role` generates no column grant. A column grant makes `EXPLAIN` fail as soon as a statement names a hidden column. On the test fixture, with `SELECT (id, plan, created_at)` granted on a table that also has `email`, `explain_query` fails with SQLSTATE 42501 on `SELECT id, email, plan, created_at FROM accounts WHERE id = 1`, as it does on any query that filters on `email`, and `SELECT *` fails in `execute_sql`. An ORM that selects every column gets the same error on most of its workload, which then cannot be explained or given index advice.
 
-With column-level grants (`SELECT *` is then refused by Postgres with SQLSTATE 42501, and the agent must name the columns it may read):
+For a table with sensitive columns, two choices.
 
-```sql
-CREATE ROLE pgdba_agent LOGIN PASSWORD 'change-me';
-GRANT pg_read_all_stats TO pgdba_agent;
-GRANT USAGE ON SCHEMA public TO pgdba_agent;
-GRANT SELECT (id, name, created_at) ON public.accounts TO pgdba_agent;   -- not the email column
-```
+1. **Leave the table closed.** The observer still sees its columns, indexes, sizes, locks and the statements that use it, with literals erased. Plans and index advice fail on it with a permission error.
+2. **Expose a view, owned by a role that can read the table, with only the columns the agent may see, and open the view.**
 
-Or through a view without the sensitive columns:
+   ```sql
+   -- run as the owner of app.accounts
+   CREATE VIEW app.accounts_public AS SELECT id, plan, created_at FROM app.accounts;
+   ```
 
-```sql
-CREATE VIEW public.accounts_safe AS SELECT id, name, created_at FROM public.accounts;
-GRANT SELECT ON public.accounts_safe TO pgdba_agent;
-```
+   ```sh
+   postgres-dba-mcp role --table app.accounts_public > role.sql
+   ```
 
-Keep in mind that `pg_read_all_stats` shows the text of statements run by other users in `pg_stat_statements`, which can contain literal values.
+   What that implies, checked on the test fixture:
+
+   - The role reads every row of the view, with the rights of the view's owner, and those rows go to the model provider. Leave `security_invoker` off (PostgreSQL 15 and later): with it, PostgreSQL checks the table's rights of the caller, and the view returns SQLSTATE 42501.
+   - Statements on the table itself still fail with SQLSTATE 42501, in `execute_sql`, `explain_query` and the index tools. The workload of the application is written against the table, so the agent must rewrite a query against the view to read its plan. That plan scans the table, and `hypothetical_indexes` on the table work in it.
+   - `analyze_query_indexes` does not look through the view: on a query over the view it finds no column to index.
+   - The role now reads a view: the startup log counts it, and `--require-observer` refuses to start.
+   - A column added to the table later stays out of the view: PostgreSQL expands the view's column list when the view is created.
+   - The schema tools show the view's definition, literals included.
 
 ## Flags
 
