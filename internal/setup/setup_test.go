@@ -29,7 +29,7 @@ func TestParseArgs(t *testing.T) {
 	if o.dsn != "postgres://u@h/d" || len(o.clients) != 1 || o.clients[0] != "codex" || !o.noSkills || o.name != "prod" {
 		t.Errorf("got %+v", o)
 	}
-	for _, bad := range [][]string{{"--client", "cursor"}, {"--name", "a b"}, {"a", "b"}, {"--nope"}} {
+	for _, bad := range [][]string{{"--client", "cursor"}, {"--name", "a b"}, {"a", "b"}, {"--nope"}, {"--print", "--client", "codex"}} {
 		if _, err := parseArgs(bad); err == nil {
 			t.Errorf("%v: no error", bad)
 		}
@@ -226,6 +226,42 @@ func TestServerCommand(t *testing.T) {
 		cmd, err := serverCommand(c.version, env(c.launcher))
 		if err != nil || len(cmd) != 1 || cmd[0] != exe {
 			t.Errorf("%+v: %v %v", c, cmd, err)
+		}
+	}
+}
+
+func TestPrintEntry(t *testing.T) {
+	for _, c := range []struct {
+		version, ref  string
+		plain, skills bool
+	}{{"0.5.0", "v0.5.0", false, true}, {"dev", "main", true, true}, {"v0.5.1-0.20261201-abcdef", "main", false, false}} {
+		var out bytes.Buffer
+		s := &session{opts: options{name: "prod"}, version: c.version, out: &out}
+		env := map[string]string{"DATABASE_URI": "postgres://u@h/d?sslmode=require"}
+		if err := s.printEntry(env, []string{"/bin/pg"}, c.plain, c.skills); err != nil {
+			t.Fatal(err)
+		}
+		text := out.String()
+		start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
+		var got struct {
+			MCPServers map[string]struct {
+				Command string            `json:"command"`
+				Args    []string          `json:"args"`
+				Env     map[string]string `json:"env"`
+			} `json:"mcpServers"`
+		}
+		if start < 0 || json.Unmarshal([]byte(text[start:end+1]), &got) != nil {
+			t.Fatalf("no entry:\n%s", text)
+		}
+		e, ok := got.MCPServers["prod"]
+		if !ok || e.Command != "/bin/pg" || e.Args == nil || len(e.Args) != 0 || e.Env["DATABASE_URI"] != env["DATABASE_URI"] {
+			t.Errorf("entry %+v", got)
+		}
+		if strings.Contains(text, "plain text") != c.plain {
+			t.Errorf("%s: plain-text warning:\n%s", c.version, text)
+		}
+		if strings.Contains(text, "/tree/"+c.ref+"/skills") != c.skills {
+			t.Errorf("%s: skills line:\n%s", c.version, text)
 		}
 	}
 }

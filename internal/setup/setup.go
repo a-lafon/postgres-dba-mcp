@@ -6,6 +6,7 @@ package setup
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,6 +42,7 @@ Flags:
   --password-stdin  read the password from standard input
   --inline          keep the password in the client configuration instead of the pgpass file
   --no-skills       register the server only, without the skills
+  --print           register nothing: print the server entry to add to any other client
   --yes             accept every default without asking
   -h, --help        print this help and exit
 `
@@ -60,6 +62,7 @@ type options struct {
 	passwordStdin bool
 	inline        bool
 	noSkills      bool
+	print         bool
 	yes           bool
 }
 
@@ -145,6 +148,7 @@ func parseArgs(args []string) (options, error) {
 	fs.BoolVar(&o.passwordStdin, "password-stdin", false, "")
 	fs.BoolVar(&o.inline, "inline", false, "")
 	fs.BoolVar(&o.noSkills, "no-skills", false, "")
+	fs.BoolVar(&o.print, "print", false, "")
 	fs.BoolVar(&o.yes, "yes", false, "")
 	// The flag package stops at the first argument: parse again after it, so flags may follow the URI.
 	var positional []string
@@ -175,6 +179,9 @@ func parseArgs(args []string) (options, error) {
 			return o, fmt.Errorf("--client: unknown client %q (valid: %s)", c, clientNames())
 		}
 		o.clients = append(o.clients, c)
+	}
+	if o.print && len(o.clients) > 0 {
+		return o, errors.New("--print registers nothing: drop --client")
 	}
 	return o, nil
 }
@@ -208,9 +215,11 @@ func (s *session) run(ctx context.Context) error {
 	}
 	s.printReport(rep)
 
-	clients, err := s.pickClients()
-	if err != nil || clients == nil {
-		return err
+	var clients []*client
+	if !s.opts.print {
+		if clients, err = s.pickClients(); err != nil || clients == nil {
+			return err
+		}
 	}
 	inline := s.opts.inline
 	if password != "" && !inline {
@@ -221,7 +230,7 @@ func (s *session) run(ctx context.Context) error {
 		inline = !ok
 	}
 	skills := !s.opts.noSkills
-	if skills {
+	if skills && !s.opts.print {
 		if skills, err = s.confirm(fmt.Sprintf("Install the %d DBA skills? [Y/n] ", len(skillNames()))); err != nil {
 			return err
 		}
@@ -245,6 +254,9 @@ func (s *session) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if s.opts.print {
+		return s.printEntry(env, command, inline && password != "", skills)
+	}
 	var labels []string
 	for _, c := range clients {
 		if err := s.register(ctx, c, env, command); err != nil {
@@ -261,6 +273,34 @@ func (s *session) run(ctx context.Context) error {
 		labels = append(labels, c.label)
 	}
 	s.say("✓", "Done. Restart %s, then ask: \"which queries cost the most on this database?\"", strings.Join(labels, " and "))
+	return nil
+}
+
+// printEntry prints the server entry in the mcpServers form most clients read, and where the skills are.
+func (s *session) printEntry(env map[string]string, command []string, plainPassword, skills bool) error {
+	type server struct { // a struct keeps command first in the output
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		Env     map[string]string `json:"env"`
+	}
+	entry, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]server{
+		s.opts.name: {Command: command[0], Args: command[1:], Env: env},
+	}}, "", "  ")
+	if err != nil {
+		return err
+	}
+	s.say("✓", "Nothing registered. Add this entry to the MCP configuration of your client:")
+	_, _ = fmt.Fprintln(s.out, string(entry))
+	if plainPassword {
+		s.say("!", "the password is in plain text in this entry")
+	}
+	if skills {
+		ref := "v" + strings.TrimPrefix(s.version, "v")
+		if s.version == "dev" || strings.Contains(s.version, "-") { // a pseudo-version or a pre-release: use the default branch
+			ref = "main"
+		}
+		s.say("✓", "Skills: copy each directory of https://github.com/a-lafon/postgres-dba-mcp/tree/%s/skills into the skills directory of your client, if it reads Agent Skills", ref)
+	}
 	return nil
 }
 
@@ -353,7 +393,7 @@ func (s *session) pickClients() ([]*client, error) {
 		}
 	}
 	if len(found) == 0 {
-		return nil, errors.New("found neither claude nor codex on the PATH; for another client, see the README for the configuration to add by hand")
+		return nil, errors.New("found neither claude nor codex on the PATH; for another client, run setup with --print and add the entry it prints")
 	}
 	ok, err := s.confirm(fmt.Sprintf("Configure %s? [Y/n] ", strings.Join(labels, " and ")))
 	if err != nil || !ok {

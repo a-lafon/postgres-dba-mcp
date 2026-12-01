@@ -153,6 +153,7 @@ The pgpass file keeps the password out of the client configurations, which are e
 | `--password-stdin` | read the password from standard input |
 | `--inline` | keep the password in the client configuration, in plain text, instead of the pgpass file |
 | `--no-skills` | register the server only |
+| `--print` | register nothing: print the server entry and where the skills are, for any other client |
 | `--yes` | accept every default without asking |
 
 Without a terminal, `setup` asks nothing: pass the URI as an argument, and the password in it or with `--password-stdin`:
@@ -161,7 +162,33 @@ Without a terminal, `setup` asks nothing: pass the URI as an argument, and the p
 printf '%s' "$PGPASSWORD" | npx -y postgres-dba-mcp setup --yes --password-stdin postgres://pgdba_ro@db.example.com:5432/app
 ```
 
-`setup` takes a `postgres://` URI. For a service name, another client (Cursor, VS Code, Gemini CLI…), or a project-level `.mcp.json`, configure the client by hand as below.
+For any other client, `--print` checks the database and stores the password like a normal run, then registers nothing and prints the entry instead, in the `mcpServers` form that most clients read (VS Code names the key `servers`):
+
+```
+$ npx -y postgres-dba-mcp setup --print postgres://pgdba_ro@db.example.com:5432/app
+✓ Connected to PostgreSQL 17.6 as pgdba_ro
+✓ Role pgdba_ro can only read
+✓ Nothing registered. Add this entry to the MCP configuration of your client:
+{
+  "mcpServers": {
+    "postgres-dba": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "postgres-dba-mcp@0.5.0"
+      ],
+      "env": {
+        "DATABASE_URI": "postgres://pgdba_ro@db.example.com:5432/app"
+      }
+    }
+  }
+}
+✓ Skills: copy each directory of https://github.com/a-lafon/postgres-dba-mcp/tree/v0.5.0/skills into the skills directory of your client, if it reads Agent Skills
+```
+
+With the Cursor CLI (`cursor-agent`), for example, put the entry in `~/.cursor/mcp.json`; `cursor-agent mcp list` then shows it. Without a password in the URI, the entry holds none: the server reads it from the pgpass file. With `--inline`, or if you decline the pgpass file, the password is in the printed entry.
+
+`setup` takes a `postgres://` URI. For a service name, or a project-level `.mcp.json`, configure the client by hand as below.
 
 ## Skills
 
