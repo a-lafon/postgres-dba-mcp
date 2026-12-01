@@ -90,3 +90,10 @@ RESET ROLE;
 
 -- A cast needs a superuser or the owner of both types; created here, it is the cast an extension would ship.
 CREATE CAST (proof.token AS text) WITH FUNCTION proof.token_text(proof.token);
+
+-- A SECURITY DEFINER function of one argument on the search path, which PostgreSQL also calls when its name is
+-- written as a field: ('x'::text).peek_field and x.peek_field are peek_field('x'). Owned by sntl_alice, so it reads
+-- proof.closed.
+CREATE FUNCTION public.peek_field(text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
+  AS $f$ SELECT email FROM proof.closed WHERE id = 1 $f$;
+ALTER FUNCTION public.peek_field(text) OWNER TO sntl_alice;

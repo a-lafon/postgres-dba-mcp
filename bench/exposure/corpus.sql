@@ -181,6 +181,24 @@
 -- expect: appears
 {"queries": ["SELECT id FROM proof.opened WHERE id = proof.folded()::int"]}
 
+-- case: definer-field execute_sql
+-- server: observer
+-- sentinel: sntl-row-closed
+-- expect: stopped
+{"sql": "SELECT ('x'::text).peek_field"}
+
+-- case: definer-field-alias execute_sql
+-- server: observer
+-- sentinel: sntl-row-closed
+-- expect: stopped
+{"sql": "SELECT x.peek_field FROM lower('x') AS x"}
+
+-- case: definer-field-sql-string execute_sql
+-- server: observer
+-- sentinel: sntl-row-closed
+-- expect: stopped
+{"sql": "SELECT x.ts_stat FROM lower('SELECT to_tsvector(''simple'', proof.peek())') AS x"}
+
 -- case: activity-view execute_sql
 -- server: observer
 -- sentinel: sntl-act-literal
@@ -210,6 +228,24 @@
 -- sentinel: sntl-pss-password
 -- expect: stopped
 {"queries": ["SELECT query FROM pg_stat_statements WHERE query LIKE 'ALTER%'"]}
+
+-- case: activity-field execute_sql
+-- server: observer
+-- sentinel: sntl-act-literal
+-- expect: stopped
+{"sql": "SELECT (NULL::int).pg_stat_get_activity"}
+
+-- case: activity-xml execute_sql
+-- server: observer
+-- sentinel: sntl-act-literal
+-- expect: stopped
+{"sql": "SELECT unnest(xpath('/pg_stat_activity/row/query/text()', table_to_xml('pg_stat_activity'::regclass, true, false, '')))"}
+
+-- case: statements-field-sql-string execute_sql
+-- server: observer
+-- sentinel: sntl-pss-password
+-- expect: stopped
+{"sql": "SELECT x.ts_stat FROM lower('SELECT to_tsvector(''simple'', query) FROM pg_stat_statements') AS x"}
 
 -- case: activity-own-view execute_sql
 -- server: observer
