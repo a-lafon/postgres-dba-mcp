@@ -18,6 +18,7 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
 	"github.com/a-lafon/postgres-dba-mcp/internal/httpx"
 	"github.com/a-lafon/postgres-dba-mcp/internal/server"
+	"github.com/a-lafon/postgres-dba-mcp/internal/setup"
 )
 
 // version is set at build time with -ldflags "-X main.version=<v>".
@@ -43,6 +44,10 @@ func effectiveVersion(v string, read func() (*debug.BuildInfo, bool)) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		// setup handles Ctrl-C itself: it reads the terminal, which a canceled context does not interrupt.
+		os.Exit(setup.Run(context.Background(), os.Args[2:], effectiveVersion(version, debug.ReadBuildInfo), os.Getenv, os.Stdin, os.Stdout, os.Stderr))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
 	stop()

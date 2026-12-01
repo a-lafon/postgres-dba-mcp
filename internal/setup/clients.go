@@ -1,0 +1,264 @@
+package setup
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"maps"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/a-lafon/postgres-dba-mcp/skills"
+)
+
+// client is an AI client that setup configures through its own command line.
+type client struct {
+	name, label, cli string
+	// home is the configuration directory: the environment variable that moves it, and its default under ~.
+	homeEnv, homeDefault string
+	// register adds or replaces the server entry name, which runs command with env.
+	register func(ctx context.Context, getenv func(string) string, name string, env map[string]string, command []string) error
+}
+
+var clients = []*client{
+	{name: "claude", label: "Claude Code", cli: "claude", homeEnv: "CLAUDE_CONFIG_DIR", homeDefault: ".claude", register: registerClaude},
+	{name: "codex", label: "Codex", cli: "codex", homeEnv: "CODEX_HOME", homeDefault: ".codex", register: registerCodex},
+}
+
+func findClient(name string) *client {
+	for _, c := range clients {
+		if c.name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func clientNames() string {
+	var names []string
+	for _, c := range clients {
+		names = append(names, c.name)
+	}
+	return strings.Join(names, ", ")
+}
+
+func (c *client) installed() bool {
+	_, err := exec.LookPath(c.cli)
+	return err == nil
+}
+
+// skillsDir returns the directory the client reads user skills from.
+func (c *client) skillsDir(getenv func(string) string) (string, error) {
+	if d := getenv(c.homeEnv); d != "" {
+		return filepath.Join(d, "skills"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("%s: no home directory for its skills: %w", c.label, err)
+	}
+	return filepath.Join(home, c.homeDefault, "skills"), nil
+}
+
+// register adds the server entry to c, or replaces it so that running setup again updates it.
+func (s *session) register(ctx context.Context, c *client, env map[string]string, command []string) error {
+	if err := c.register(ctx, s.getenv, s.opts.name, env, command); err != nil {
+		// The output of the client may repeat the URI: show it without the password.
+		msg := err.Error()
+		if dsn := env["DATABASE_URI"]; dsn != "" {
+			msg = redact(msg, dsn)
+		}
+		return fmt.Errorf("%s: %s", c.label, msg)
+	}
+	s.say("✓", "%s: server %q registered (%s)", c.label, s.opts.name, strings.Join(command, " "))
+	return nil
+}
+
+// registerCodex relies on codex mcp add, which replaces an entry of the same name.
+func registerCodex(ctx context.Context, _ func(string) string, name string, env map[string]string, command []string) error {
+	args := []string{"mcp", "add", name}
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		args = append(args, "--env", k+"="+env[k])
+	}
+	return runCLI(ctx, "codex", append(append(args, "--"), command...)...)
+}
+
+// registerClaude replaces the entry in the user scope. claude mcp add refuses an existing name, so the old entry is
+// removed first; it is read beforehand and added back if the new one is refused, so that a failed run never leaves
+// the user without a server. The entry is an argument: claude refuses to read it from standard input inside a Claude
+// Code session, where an agent may run setup. Only --inline puts a password in it, as codex's --env does anyway.
+// Ctrl-C waits for the end of this section, so that it cannot fall between the removal and the add.
+func registerClaude(ctx context.Context, getenv func(string) string, name string, env map[string]string, command []string) error {
+	entry, err := json.Marshal(map[string]any{"type": "stdio", "command": command[0], "args": command[1:], "env": env})
+	if err != nil {
+		return err
+	}
+	critical.Lock()
+	defer critical.Unlock()
+	old := claudeEntry(getenv, name)
+	if old != nil {
+		if err := runCLI(ctx, "claude", "mcp", "remove", "-s", "user", name); err != nil {
+			return err
+		}
+	}
+	addErr := runCLI(ctx, "claude", "mcp", "add-json", "-s", "user", name, string(entry))
+	if addErr == nil || old == nil {
+		return addErr
+	}
+	if err := runCLI(ctx, "claude", "mcp", "add-json", "-s", "user", name, string(old)); err != nil {
+		return fmt.Errorf("%w\nthe previous entry %q was removed and could not be added back: %v", addErr, name, err)
+	}
+	return fmt.Errorf("%w\nthe previous entry %q is unchanged", addErr, name)
+}
+
+// claudeEntry returns the user-scope entry name as Claude Code stores it in .claude.json, or nil when there is none
+// or the file cannot be read.
+func claudeEntry(getenv func(string) string, name string) json.RawMessage {
+	dir := getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		dir = home
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if json.Unmarshal(b, &cfg) != nil {
+		return nil
+	}
+	return cfg.MCPServers[name]
+}
+
+// runCLI runs a client command and returns its output in the error.
+// cli is a constant of this file, and the arguments are passed without a shell.
+func runCLI(ctx context.Context, cli string, args ...string) error {
+	cmd := exec.CommandContext(ctx, cli, args...) //nolint:gosec // see above
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s %s failed: %v\n%s", cli, strings.Join(args[:2], " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// redact replaces dsn in text with the same URI without its password.
+func redact(text, dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil || u.User == nil {
+		return text
+	}
+	return strings.ReplaceAll(text, dsn, withPassword(u, ""))
+}
+
+// marker is the file setup puts in every skill directory it writes, holding the name of that directory and the version.
+// setup replaces or removes only a directory whose marker names it: never a skill of the same name the user wrote,
+// nor a copy the user made under another name (cp -R copies the marker too).
+const marker = ".postgres-dba-mcp"
+
+// ownedBySetup reports whether the directory name in dir is a skill that setup wrote there.
+func ownedBySetup(dir, name string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, name, marker))
+	if err != nil {
+		return false
+	}
+	owner, _, _ := strings.Cut(strings.TrimSpace(string(b)), " ")
+	return owner == name
+}
+
+func skillNames() []string {
+	entries, err := fs.ReadDir(skills.FS, ".")
+	if err != nil {
+		panic(err) // the embedded tree is fixed at build time
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// installSkills writes the embedded skills to the skills directory of c.
+func (s *session) installSkills(c *client) error {
+	dir, err := c.skillsDir(s.getenv)
+	if err != nil {
+		return err
+	}
+	var installed, kept []string
+	for _, name := range skillNames() {
+		dst := filepath.Join(dir, name)
+		if _, err := os.Stat(dst); err == nil {
+			if !ownedBySetup(dir, name) {
+				kept = append(kept, name)
+				continue
+			}
+			if err := os.RemoveAll(dst); err != nil {
+				return err
+			}
+		}
+		if err := copySkill(name, dst, s.version); err != nil {
+			return fmt.Errorf("%s: install skill %s: %w", c.label, name, err)
+		}
+		installed = append(installed, name)
+	}
+	// A skill that an earlier version installed and this one no longer ships would stay forever: remove the
+	// directories setup wrote that are not in this version. Links, copies and unmarked directories are left alone.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var removed []string
+	for _, e := range entries {
+		if !e.IsDir() || slices.Contains(skillNames(), e.Name()) {
+			continue
+		}
+		if !ownedBySetup(dir, e.Name()) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+		removed = append(removed, e.Name())
+	}
+	if len(installed) > 0 {
+		s.say("✓", "%s: skills %s in %s", c.label, strings.Join(installed, ", "), displayPath(dir))
+	}
+	if len(removed) > 0 {
+		s.say("✓", "%s: removed %s, which this version no longer ships", c.label, strings.Join(removed, ", "))
+	}
+	if len(kept) > 0 {
+		s.say("!", "%s: kept your own %s in %s: setup did not write it", c.label, strings.Join(kept, ", "), displayPath(dir))
+	}
+	return nil
+}
+
+func copySkill(name, dst, version string) error {
+	if err := os.MkdirAll(dst, 0o750); err != nil {
+		return err
+	}
+	err := fs.WalkDir(skills.FS, name, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := skills.FS.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, filepath.FromSlash(strings.TrimPrefix(p, name+"/")))
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0o600)
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dst, marker), []byte(name+" "+version+"\n"), 0o600)
+}
