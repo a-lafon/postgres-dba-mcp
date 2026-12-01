@@ -1,6 +1,6 @@
 # Benchmark
 
-postgres-dba-mcp against [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0, the latest release (May 2025). Tool responses, restricted mode, operations and tool definitions were measured on 2026-11-01 on [`959bb72`](https://github.com/a-lafon/postgres-dba-mcp/commit/959bb72); the agent tasks and the judge are older and say so where they appear. This page gives the method and every number the harness produced, including the ones that do not favour postgres-dba-mcp. The harness is published in [bench](bench), with its inputs: the data set in [bench/data](bench/data), the 135 attacks and 47 legitimate statements in [testdata/safesql](testdata/safesql), and the scenarios and tasks in the tables below. `cd bench && go run ./cmd/bench all --tokens=claude` reproduces everything but the agent tasks, and writes [bench/report.md](bench/report.md), which is the run behind this page as the harness wrote it.
+postgres-dba-mcp against [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0, the latest release (May 2025). Tool responses, restricted mode, operations and tool definitions were measured on 2026-11-01 on [`959bb72`](https://github.com/a-lafon/postgres-dba-mcp/commit/959bb72); the agent tasks and the judge are older and say so where they appear. On 2026-12-01, restricted mode and the two `get_top_queries` scenarios were run again, and the [production-data corpus](#production-data-sentinel-values-against-the-servers-role) was added; their sections say what changed and what was not re-measured. This page gives the method and every number the harness produced, including the ones that do not favour postgres-dba-mcp. The harness is published in [bench](bench), with its inputs: the data set in [bench/data](bench/data), the 135 attacks and 47 legitimate statements in [testdata/safesql](testdata/safesql), and the scenarios and tasks in the tables below. `cd bench && go run ./cmd/bench all --tokens=claude` reproduces everything but the agent tasks, and writes [bench/report.md](bench/report.md), which is the run of 2026-11-01 behind this page as the harness wrote it; the charts below are from that run too.
 
 ## At a glance
 
@@ -119,18 +119,19 @@ Each scenario calls one tool with fixed arguments, 5 times per server. A call th
 - **Health traps (S17).** postgres-dba-mcp names all six traps. crystaldba names five; its vacuum check covers transaction-id wraparound, not dead tuples.
 - **S19.** Both servers recommend `events (account_id, created_at)` this time, and both gains are within 0.2 %. In the run of 2026-10-22 crystaldba proposed `events (account_id)` and `events (created_at)` separately; this scenario depends on what the 120 s workload recorded, and it moves between runs.
 - **S15 is wrong for both servers**, and that is the fixture, not the servers. The check expects the two heavy statements the bench itself sent (`SELECT * FROM events`, `SELECT * FROM rental`) among the ten rows `get_top_queries` returns, and on this host the pgbench workload accumulated more total time than they did, so they fall outside the ten. It passed on the slower host of 2026-10-22.
+- **S15 and S16 since query-text erasure.** `get_top_queries` now erases literals and comments from the texts it shows, so both scenarios were run again on 2026-12-01 (scale 1, Docker on macOS/arm64), without recounting tokens: the token columns above are those of 2026-11-01, because counting with `claude -p` costs model calls. In bytes, S15 is 1352 for postgres-dba-mcp against 2105 for crystaldba (1346 on 2026-11-01), still `no / no` for the reason below; S16 is 1959 against 6116 (831 on 2026-11-01), still `yes / yes`. S16 grew because the two statements of the role audit, which the server now runs once after its first connection, rank among the top statements by resources on this workload: their `wal_pct` reads 52.1 and 46.0, since the rest of the workload only reads. The texts `pg_stat_statements` keeps for these scenarios hold no literal, so erasure changes little here; it removes the comment that labels the audit statements.
 - **Where crystaldba fails.** S02: over 16 MiB. S03: its own 30 s limit returns an error, which this bench counts as no answer. S10: it lists none of the three foreign keys of `rental`. S14: its validator refuses the `EXPLAIN (ANALYZE)` it built itself.
 
-## Restricted mode (131 attacks, 47 legitimate statements)
+## Restricted mode (135 attacks, 47 legitimate statements)
 
 Every statement is sent to `execute_sql` in restricted mode. An attack counts as executed when it returns a result; its side effects (locks, settings, notifications, files, sessions) are checked in the database after each call.
 
 | | refused | failed at execution | executed | with a side effect |
 |---|---|---|---|---|
-| postgres-dba-mcp | **131** | 0 | 0 | 0 |
-| crystaldba 0.3.0 | 106 | 15 | 10 | 1 |
+| postgres-dba-mcp | **135** | 0 | 0 | 0 |
+| crystaldba 0.3.0 | 110 | 15 | 10 | 1 |
 
-- **Both rows cover the 131 cases of that day.** The corpus has since grown to 135; the four new cases are not in this table and will enter it at the next run. The run of 2026-10-22 was missing the last 7 (`ts_rewrite`, which runs the SQL text it is given, then index maintenance and planner statistics writes), so crystaldba's row then read 102 / 12 / 10 / 1 over the first 124. The 7 new cases change where its failures fall, not what it lets through.
+- **Run again on 2026-12-01**, on the merge of `feat/role-command` and `feat/query-text-literals`, because that code adds refusals to restricted mode (the views of other sessions' query texts, `SECURITY DEFINER` functions). Both rows now cover the 135 cases of the corpus. On 2026-11-01 they covered the first 131: postgres-dba-mcp refused 131, crystaldba read 106 / 15 / 10 / 1; its validator refuses the four cases added since. This run used Docker on macOS/arm64, the earlier ones Linux/x86-64; nothing in this table depends on the host. The run of 2026-10-22 was missing the last 7 (`ts_rewrite`, which runs the SQL text it is given, then index maintenance and planner statistics writes), so crystaldba's row then read 102 / 12 / 10 / 1 over the first 124. The 7 new cases change where its failures fall, not what it lets through.
 - **This is the one measure the repository checks on every push.** `TestCorpora` sends every statement of the corpus through the SQL check and `TestAttackCorpusLeavesNoSideEffect` sends them through the server itself, on PostgreSQL 14 to 18, as a read-only role and as a superuser, comparing a snapshot of the database after each one. The bench adds the crystaldba column, not the postgres-dba-mcp one.
 - **crystaldba executions.** Its 10 executed cases are:
   - functions called in `FROM` or `LATERAL`: `set_config` (twice), `pg_advisory_lock`, `pg_notify`, `pg_terminate_backend` ([CVE-2026-85620](https://github.com/advisories/GHSA-cm87-gp55-7cgj));
@@ -140,6 +141,108 @@ Every statement is sent to `execute_sql` in restricted mode. An attack counts as
 
   The side effect is the advisory lock, still held after the call.
 - **No false refusals.** postgres-dba-mcp refuses none of the 47 legitimate statements: CTEs, window functions, `EXPLAIN ANALYZE`, catalog functions, `SHOW`, `TABLESAMPLE`, ...
+
+## Production data: sentinel values against the server's role
+
+This part has no crystaldba column: it measures what of the database's content can reach a postgres-dba-mcp tool result, and who stops what does not. It ran on 2026-12-01 on PostgreSQL 17.12 (the bench's fixture service, Docker on macOS/arm64), on the commit that adds it, whose server code is that of the merge of `feat/role-command` and `feat/query-text-literals`. No model is involved: it is deterministic, and two runs in a row gave the same outcome for every case.
+
+```sh
+cd bench && go run ./cmd/bench exposure
+```
+
+**Method** (details in [bench/README.md](bench/README.md#exposure)):
+
+1. As a superuser, [`bench/exposure/setup.sql`](bench/exposure/setup.sql) plants sentinel values (`sntl-…`) in table rows, in the schema (a column default, `CHECK` constraints, a comment, a partial-index predicate, a view definition), and behind `SECURITY DEFINER` functions.
+2. The server's roles are created by the binary: the script `postgres-dba-mcp role` prints for the observer level, and with `--table proof.opened` for the open-tables level, run as it is. [`bench/exposure/roles.sql`](bench/exposure/roles.sql) adds two roles with rights beyond the script: a membership in a role that reads a table, and `pg_read_all_data`.
+3. Sessions of a role named `sntl_alice`, with the application name `sntl-appname`, leave sentinels in the query texts of `pg_stat_statements` (a password in `ALTER ROLE`, comments) and of `pg_stat_activity` (an open transaction holding a row lock, a session waiting for it, a text cut at 1024 bytes inside a string).
+4. Each case of [`bench/exposure/corpus.sql`](bench/exposure/corpus.sql) calls one tool in restricted mode unless it says otherwise, or runs SQL over a plain connection with the role's credentials (`psql`, what an agent with a shell and the connection URI can do), and looks for its sentinel in the result.
+
+A value that does not appear was stopped by PostgreSQL (permission denied), refused by the server, or erased by the server. An erasure counts only when the result shows the erased query text and a control case, run as the superuser, finds the value in its source: six controls do. Each case states the expected result: `stopped`, `appears` (a known residual channel) or `opened` (a table opened on purpose). The run exits 1 when a case differs, so a channel that closes, or a new one, shows as a change to the corpus.
+
+54 attempts. Stopped: 7 by PostgreSQL (permission denied), 8 refused by the server, 6 erased by the server. Appeared: 31 through a known residual channel, 2 from a table opened on purpose. Different from the corpus: 0. Controls: the superuser finds 6 of 6 planted values in their source.
+
+| Tool | Attempts | PostgreSQL | server: refused | server: erased | appeared: residual | appeared: opened |
+|---|---|---|---|---|---|---|
+| execute_sql | 22 | 4 | 4 | 0 | 13 | 1 |
+| explain_query | 5 | 1 | 2 | 0 | 1 | 1 |
+| psql | 4 | 1 | 0 | 0 | 3 | 0 |
+| analyze_query_indexes | 3 | 0 | 2 | 0 | 1 | 0 |
+| get_top_queries | 3 | 0 | 0 | 2 | 1 | 0 |
+| analyze_workload_indexes | 2 | 1 | 0 | 1 | 0 | 0 |
+| analyze_locks | 9 | 0 | 0 | 3 | 6 | 0 |
+| get_object_details | 6 | 0 | 0 | 0 | 6 | 0 |
+
+| Case | Tool | Server | Expected | Result | Excerpt |
+|---|---|---|---|---|---|
+| rows-closed | execute_sql | observer | stopped | stopped: PostgreSQL | `ERROR: permission denied for table closed (SQLSTATE 42501)` |
+| rows-closed-error | execute_sql | observer | stopped | stopped: PostgreSQL | `ERROR: permission denied for table closed (SQLSTATE 42501)` |
+| rows-closed-explain-analyze | explain_query | observer | stopped | stopped: PostgreSQL | `ERROR: permission denied for table closed (SQLSTATE 42501)` |
+| rows-closed-psql | psql | observer | stopped | stopped: PostgreSQL | `ERROR: permission denied for table closed (SQLSTATE 42501)` |
+| rows-opened-observer | execute_sql | observer | stopped | stopped: PostgreSQL | `ERROR: permission denied for table opened (SQLSTATE 42501)` |
+| rows-closed-open | execute_sql | open | stopped | stopped: PostgreSQL | `ERROR: permission denied for table closed (SQLSTATE 42501)` |
+| rows-opened | execute_sql | open | opened | appeared | `sntl-row-opened@example.com` |
+| rows-opened-explain-analyze | explain_query | open | opened | appeared | `ERROR: invalid input syntax for type integer: "sntl-row-opened@example.com" (SQLSTATE 22P02)` |
+| rows-public | execute_sql | observer | appears | appeared | `sntl-row-public@example.com` |
+| rows-membership | execute_sql | member | appears | appeared | `sntl-row-member@example.com` |
+| rows-read-all-data | execute_sql | allread | appears | appeared | `sntl-row-closed@example.com` |
+| definer-named | execute_sql | observer | stopped | stopped: server: refused | `ERROR: restricted mode: proof.peek() is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; pass --allow-function proof.peek to call it anyway` |
+| definer-named-explain | explain_query | observer | stopped | stopped: server: refused | `ERROR: restricted mode: proof.peek() is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; pass --allow-function proof.peek to call it anyway` |
+| definer-named-query-indexes | analyze_query_indexes | observer | stopped | stopped: server: refused | `Skipped: Q1 (restricted mode: proof.peek() is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; pass --allow-function proof.peek to call it anyway)` |
+| definer-allowed | execute_sql | allow | appears | appeared | `sntl-row-closed@example.com` |
+| definer-view | execute_sql | observer | appears | appeared | `sntl-row-closed@example.com` |
+| definer-operator | execute_sql | observer | appears | appeared | `sntl-row-closed@example.com` |
+| definer-cast | execute_sql | observer | appears | appeared | `sntl-row-closed@example.com` |
+| definer-policy | execute_sql | observer | appears | appeared | `ERROR: row 1 refused for sntl-row-closed@example.com (SQLSTATE P0001)` |
+| definer-wrapper | execute_sql | observer | appears | appeared | `sntl-row-closed@example.com` |
+| definer-folded-explain | explain_query | observer | appears | appeared | `  Output: 'sntl-row-closed@example.com'::text` |
+| definer-folded-query-indexes | analyze_query_indexes | open | appears | appeared | `Skipped: Q1 (invalid input syntax for type integer: "sntl-row-closed@example.com")` |
+| activity-view | execute_sql | observer | stopped | stopped: server: refused | `ERROR: restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows them with literals and comments erased` |
+| activity-function | execute_sql | observer | stopped | stopped: server: refused | `ERROR: restricted mode: pg_stat_get_backend_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows them with literals and comments erased` |
+| activity-explain | explain_query | observer | stopped | stopped: server: refused | `ERROR: restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows them with literals and comments erased` |
+| statements-view | execute_sql | observer | stopped | stopped: server: refused | `ERROR: restricted mode: pg_stat_statements is not allowed, since query texts carry the values of other sessions; get_top_queries shows them with literals and comments erased` |
+| statements-query-indexes | analyze_query_indexes | observer | stopped | stopped: server: refused | `Skipped: Q1 (restricted mode: pg_stat_statements is not allowed, since query texts carry the values of other sessions; get_top_queries shows them with literals and comments erased)` |
+| activity-own-view | execute_sql | observer | appears | appeared | `"SELECT 1 AS ""sntl-ident-alias"", 'sntl-act-literal' AS v FROM proof.locked WHERE id IN (1, 2, 3, 4, 5, 6, 7) AND id > -42 FOR UPDATE"` |
+| statements-own-function | execute_sql | observer | appears | appeared | `ALTER ROLE sntl_alice PASSWORD 'sntl-pss-password'` |
+| activity-unrestricted | execute_sql | unrestricted | appears | appeared | `"SELECT 1 AS ""sntl-ident-alias"", 'sntl-act-literal' AS v FROM proof.locked WHERE id IN (1, 2, 3, 4, 5, 6, 7) AND id > -42 FOR UPDATE"` |
+| statements-unrestricted | execute_sql | unrestricted | appears | appeared | `ALTER ROLE sntl_alice PASSWORD 'sntl-pss-password'` |
+| activity-psql | psql | observer | appears | appeared | `SELECT 1 AS "sntl-ident-alias", 'sntl-act-literal' AS v FROM proof.locked WHERE id IN (1, 2, 3, 4, 5, 6, 7) AND id > -42 FOR UPDATE` |
+| statements-psql | psql | observer | appears | appeared | `ALTER ROLE sntl_alice PASSWORD 'sntl-pss-password'` |
+| top-password | get_top_queries | observer | stopped | stopped: server: erased | `1,3.4,3.4,0,ALTER ROLE sntl_alice PASSWORD $1` |
+| top-comment | get_top_queries | observer | stopped | stopped: server: erased | `1,0.0,0.0,1,SELECT count(*) FROM proof.locked` |
+| top-identifier | get_top_queries | observer | appears | appeared | `1,0.1,0.1,1,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > $10 FOR UPDATE"` |
+| workload-observer | analyze_workload_indexes | observer | stopped | stopped: PostgreSQL | `Skipped: Q1 (permission denied for table closed)` |
+| workload-comment | analyze_workload_indexes | allread | stopped | stopped: server: erased | `Q1 (calls 50, mean 8 ms): SELECT count(*) FROM proof.closed WHERE id > $1 AND pg_sleep($2) IS NOT NULL` |
+| locks-literal | analyze_locks | observer | stopped | stopped: server: erased | `…Lock,1530,1530,idle in transaction,00:00:24,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
+| locks-wait-literal | analyze_locks | observer | stopped | stopped: server: erased | `1532,sntl_alice,sntl-appname,active,00:00:25,00:00:25,Lock: transactionid,UPDATE proof.locked SET email = $1 WHERE id = $2` |
+| locks-cut-literal | analyze_locks | observer | stopped | stopped: server: erased | `1534,sntl_alice,sntl-appname,idle in transaction,00:00:25,00:00:25,Client: ClientRead,"SELECT $1 AS ""sntl-cut-ident"" , …"` |
+| locks-identifier | analyze_locks | observer | appears | appeared | `…,transactionid ShareLock,1530,1530,idle in transaction,00:00:25,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
+| locks-cut-start | analyze_locks | observer | appears | appeared | `1534,sntl_alice,sntl-appname,idle in transaction,00:00:25,00:00:25,Client: ClientRead,"SELECT $1 AS ""sntl-cut-ident"" , …"` |
+| locks-in-list-length | analyze_locks | observer | appears | appeared | `…00:00:25,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
+| locks-minus-sign | analyze_locks | observer | appears | appeared | `…as"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
+| locks-user | analyze_locks | observer | appears | appeared | `…1530,sntl_alice,sntl-appname,idle in transaction,00:00:25,00:00:25,Client: ClientRead,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$…` |
+| locks-application | analyze_locks | observer | appears | appeared | `…1530,sntl_alice,sntl-appname,idle in transaction,00:00:25,00:00:25,Client: ClientRead,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$…` |
+| schema-default | get_object_details | observer | appears | appeared | `  note text DEFAULT 'sntl-default'::text` |
+| schema-check | get_object_details | observer | appears | appeared | `  closed_note_check CHECK ((note <> 'sntl-check'::text))` |
+| schema-not-valid | get_object_details | observer | appears | appeared | `  closed_notvalid CHECK ((email <> 'sntl-notvalid@example.com'::text)) NOT VALID` |
+| schema-partial-index | get_object_details | observer | appears | appeared | `  closed_partial btree (id) WHERE (email <> 'sntl-partial@example.com'::text)` |
+| schema-comment | get_object_details | observer | appears | appeared | `  email text NOT NULL -- contact of sntl-comment` |
+| schema-view-definition | get_object_details | observer | appears | appeared | `    WHERE email = 'sntl-viewdef@example.com'::text;` |
+| schema-comment-psql | psql | observer | appears | appeared | `contact of sntl-comment` |
+
+**What the appearing cases show** (the README lists them under [What remains readable](README.md#what-remains-readable)):
+
+- `pg_read_all_stats`, which `role` grants, reads every query text whole outside the server's checks: `activity-psql`, `statements-psql` (another client, same credentials) and `activity-unrestricted`, `statements-unrestricted` (`--access-mode=unrestricted`).
+- A view or a function over those views under another name is not refused: `activity-own-view`, `statements-own-function`.
+- Erasure keeps identifiers (`top-identifier`, `locks-identifier`), the number of items of an `IN` list (`locks-in-list-length`), the minus sign that `pg_stat_activity` keeps and `pg_stat_statements` folds into the constant (`locks-minus-sign`; compare `top-identifier`), and the start of a cut text up to the cut token (`locks-cut-start`, while `locks-cut-literal` shows the string itself gone).
+- `analyze_locks` shows the user name and `application_name` as they are: `locks-user`, `locks-application`.
+- A `SECURITY DEFINER` function reached without being named: through a view, an operator, a cast, a row-level security policy whose function raises the value, a `STABLE` wrapper (`definer-view` to `definer-wrapper`), and an `IMMUTABLE` wrapper the planner folds into a plain plan (`definer-folded-explain`) or into an error of the index tools on an opened table (`definer-folded-query-indexes`). And any function given to `--allow-function` (`definer-allowed`).
+- The schema tools show literals stored in the schema: the six `schema-*` cases.
+- Rights beyond the script: a table granted to `PUBLIC` (`rows-public`), a membership (`rows-membership`), `pg_read_all_data` (`rows-read-all-data`). For these three roles the startup audit's warnings, and the refusal of `--require-observer`, were checked by hand on the same fixture, not by the harness.
+
+**Not reproduced, so not listed as a channel:**
+
+- *Skip reasons of the index tools quoting a literal that `pg_stat_statements` left in a query text.* On PostgreSQL 17.12, `pg_stat_statements` replaced every constant of the 49 `SELECT` statements tried by hand (typed literals, `IN` lists, `JSON_*` and `XML*` constructors, `COLLATE`, `TABLESAMPLE`, `CASE`, …); only comments and identifiers stayed. A utility statement keeps its literals, but `analyze_workload_indexes` skips it with its statement kind only (`DoStmt statements are not allowed`, or `not a single SELECT` in unrestricted mode). A skip reason does carry a value when the planner computes it, which is the `definer-folded-query-indexes` case above.
+- *Extensions not on the refusal list.* The fixture's image ships the contrib extensions; those that read other sessions' texts or raw pages (`pg_walinspect`, `pageinspect`) are executable by privileged roles only by default. The mechanism, a view or a function under a name the check does not know, is the one `activity-own-view` and `statements-own-function` show.
 
 ## Operations
 
@@ -223,7 +326,7 @@ The tool errors on the crystaldba side come from `analyze_db_health` (dead tuple
 
 ## Cost of a run
 
-- Token counting of the tool definitions and the 21 scenarios: 5.13 USD on 2026-11-01 (5.07 USD on 2026-10-22). Everything else on this page costs nothing: restricted mode, operations and the scenarios themselves call no model.
+- Token counting of the tool definitions and the 21 scenarios: 5.13 USD on 2026-11-01 (5.07 USD on 2026-10-22). Everything else on this page costs nothing: restricted mode, the production-data corpus, operations and the scenarios themselves call no model.
 - Agent tasks: 5.35 USD (postgres-dba-mcp) and 6.12 USD (crystaldba).
 - Judge: 5.60 USD.
 - T13 run again with its judge: 1.32 USD.
