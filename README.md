@@ -415,7 +415,7 @@ id,name,created_at
 
 ## Query texts
 
-`get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show the text of queries that other sessions ran, read from `pg_stat_statements` and `pg_stat_activity`. `pg_stat_statements` replaces most constants by `$n` itself, but keeps the literals of utility statements (`ALTER ROLE … PASSWORD '…'`, `COPY (SELECT …) TO …`) and every comment; `pg_stat_activity` shows the text as the client sent it. Before showing a text, these tools pass it through PostgreSQL's own lexer (libpg_query): every constant (string in any quoting, number, bit string) is replaced by a `$n` placeholder numbered after the parameters the text already has, every comment is removed, and whitespace runs become one space.
+`get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show the text of queries that other sessions ran, read from `pg_stat_statements` and `pg_stat_activity`. `pg_stat_statements` replaces most constants by `$n` itself, but keeps the literals of utility statements (`ALTER ROLE … PASSWORD '…'`, `COPY (SELECT …) TO …`) and every comment; `pg_stat_activity` shows the text as the client sent it. Before showing a text, these tools pass it through PostgreSQL's own lexer (libpg_query): every constant (string in any quoting, number, bit string) is replaced by a `$n` placeholder numbered after the parameters the text already has, every comment is removed, and whitespace runs become one space. A plain string with a backslash before a quote (`'O\'Brien'`) reads differently when the session that ran it had `standard_conforming_strings` off, so the text is cut before that string and ends with `…`.
 
 ```
 ALTER ROLE app PASSWORD 'hunter2'                             ->  ALTER ROLE app PASSWORD $1
