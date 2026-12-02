@@ -236,6 +236,17 @@ func TestRoleWithoutSuperuser(t *testing.T) {
 	}
 }
 
+// A superuser reads every table, those created after the check too: refused even on a database without tables.
+func TestRequireObserverRefusesSuperuser(t *testing.T) {
+	p := start(t, "--require-observer", testpg.DSN(testpg.Admin(t), testpg.TempDB(t)))
+	if code, ok := p.wait(15 * time.Second); !ok || code != 1 {
+		t.Fatalf("exit code = %d, exited = %v, want 1", code, ok)
+	}
+	if want := "error: --require-observer: role postgres reads every table, those created later too (superuser or pg_read_all_data)"; !strings.Contains(p.stderr.String(), want) {
+		t.Errorf("stderr = %q, want it to contain %q", p.stderr.String(), want)
+	}
+}
+
 // Since PostgreSQL 16 a CREATEROLE administrator needs ADMIN OPTION on pg_read_all_stats to grant it: the script
 // skips that grant with a WARNING and creates the role, where it used to stop and roll everything back.
 func TestRoleWithoutAdminOfReadAllStats(t *testing.T) {
