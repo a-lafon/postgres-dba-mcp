@@ -235,3 +235,48 @@ func TestRoleWithoutSuperuser(t *testing.T) {
 		t.Errorf("SELECT on mine_id_seq = %v, on theirs = %v; want true, false", mine, theirs)
 	}
 }
+
+// Since PostgreSQL 16 a CREATEROLE administrator needs ADMIN OPTION on pg_read_all_stats to grant it: the script
+// skips that grant with a WARNING and creates the role, where it used to stop and roll everything back.
+func TestRoleWithoutAdminOfReadAllStats(t *testing.T) {
+	const name, mgr = "role_nostats", "role_nostats_mgr"
+	t.Cleanup(func() {
+		adminExec(t, testpg.Admin(t), "DROP ROLE IF EXISTS "+name, "DROP ROLE "+mgr)
+	})
+	adminExec(t, testpg.Admin(t), "CREATE ROLE "+mgr+" LOGIN CREATEROLE PASSWORD 'pgdba'")
+	db := testpg.TempDB(t)
+	adminExec(t, testpg.DSN(testpg.Admin(t), db), "ALTER DATABASE "+db+" OWNER TO "+mgr)
+	out, err := exec.Command(binary, "role", "--name", name).Output()
+	if err != nil {
+		t.Fatalf("role: %v", err)
+	}
+	u, err := url.Parse(testpg.DSN(testpg.RO(t), db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(mgr, "pgdba")
+	cfg, err := pgx.ParseConfig(u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notices []string
+	cfg.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) { notices = append(notices, n.Severity+": "+n.Message) }
+	ctx := context.Background()
+	c, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	if _, err := c.Exec(ctx, string(out)); err != nil {
+		t.Fatalf("script as %s: %v\nnotices: %q", mgr, err, notices)
+	}
+	var version int
+	var member bool
+	if err := c.QueryRow(ctx, "SELECT current_setting('server_version_num')::int, pg_has_role($1, 'pg_read_all_stats', 'MEMBER')", name).Scan(&version, &member); err != nil {
+		t.Fatal(err)
+	}
+	warned := strings.Contains(strings.Join(notices, "\n"), "WARNING: pg_read_all_stats not granted")
+	if version >= 160000 && (member || !warned) || version < 160000 && (!member || warned) {
+		t.Errorf("version %d: member of pg_read_all_stats = %v, warnings %q", version, member, notices)
+	}
+}
