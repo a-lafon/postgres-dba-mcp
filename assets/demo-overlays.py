@@ -15,7 +15,7 @@ CAPTIONS = {
     3: "Test an index without creating it.",
 }
 # x, y, width, height of the frame, measured on the published take.
-FRAMES = {1: (133, 268, 782, 34), 2: (133, 451, 1452, 156), 3: (133, 573, 1027, 34)}
+FRAMES = {1: (133, 421, 782, 34), 2: (133, 603, 1452, 156), 3: (133, 573, 1027, 34)}
 
 for n in (1, 2, 3):
     x, y, w, h = FRAMES[n]
