@@ -345,7 +345,7 @@ After the first connection the server logs on stderr what the role reads, `role 
 
 It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
 
-With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role can read at least one user table or view (`SELECT` on the table or on one of its columns, and `USAGE` on its schema), or when it cannot check. Tables and views of an extension, such as the `pg_stat_statements` view, are not counted.
+With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role is a superuser or a member of `pg_read_all_data`, when it can read at least one user table or view, or when it cannot check. A table or view counts when the role, or a role it can switch to with `SET ROLE`, has `SELECT` on it or on one of its columns, with or without `USAGE` on its schema: `pg_stats` shows the most common values of every table the role may select from. The objects of an extension count too, except those every role or `pg_monitor` may read, such as the `pg_stat_statements` view.
 
 ## Sensitive columns
 
