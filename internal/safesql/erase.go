@@ -21,7 +21,8 @@ var literalKinds = map[string]bool{
 // own. Whitespace runs become one space, so the text holds on one line.
 //
 // A text cut by track_activity_query_size can end inside a string, a quoted identifier, a dollar quote or a
-// comment, which the lexer cannot read: the text is kept up to that token and ends with "…". A text the
+// comment, which the lexer cannot read: the text is kept up to that token and ends with "…". So is a text with a
+// backslash before a quote in a plain string, which reads differently with standard_conforming_strings off. A text the
 // lexer refuses without a position is replaced by Unreadable.
 func EraseLiterals(sql string) string {
 	toks, err := scan(sql)
@@ -43,6 +44,15 @@ func EraseLiterals(sql string) string {
 		sql, cut = sql[:end], true
 		if toks, err = scan(sql); err != nil {
 			return Unreadable
+		}
+	}
+	// The lexer reads with standard_conforming_strings on, but the session that ran the text may have had it off:
+	// then \' does not end a plain string, and the rest of the value would read as names. The two readings part only
+	// at such a quote, so the text is kept up to the first plain string holding one.
+	for i, t := range toks {
+		if t.Kind == "SCONST" && sql[t.Start] == '\'' && escapesQuote(sql[t.Start:t.End]) {
+			toks, sql, cut = toks[:i], sql[:t.Start], true
+			break
 		}
 	}
 	next := 1
@@ -83,6 +93,25 @@ func EraseLiterals(sql string) string {
 		out += " …"
 	}
 	return out
+}
+
+// escapesQuote reports whether s holds a quote after an odd run of backslashes, which with
+// standard_conforming_strings off is part of the string: \\' still ends it, \' and \\\' do not.
+func escapesQuote(s string) bool {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			n++
+			continue
+		case '\'':
+			if n%2 == 1 {
+				return true
+			}
+		}
+		n = 0
+	}
+	return false
 }
 
 // glues reports whether c, next to a placeholder, would join it into one token: "$", or a character of a name
