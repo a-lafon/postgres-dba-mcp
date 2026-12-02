@@ -25,6 +25,12 @@ import (
 // callLocks runs analyze_locks through an in-memory MCP client against dsn.
 func callLocks(t *testing.T, dsn string, args ...string) (text string, isErr bool) {
 	t.Helper()
+	cfg, d := newDB(t, dsn, args...)
+	return callWith(t, cfg, d)
+}
+
+func newDB(t *testing.T, dsn string, args ...string) (*config.Config, *db.DB) {
+	t.Helper()
 	cfg, err := config.Parse(append(args, dsn), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +40,12 @@ func callLocks(t *testing.T, dsn string, args ...string) (text string, isErr boo
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
+	return cfg, d
+}
+
+// callWith runs analyze_locks through an in-memory MCP client on the pool d.
+func callWith(t *testing.T, cfg *config.Config, d *db.DB) (text string, isErr bool) {
+	t.Helper()
 	reg := server.New(cfg, d, "test")
 	Register(reg)
 
@@ -461,4 +473,60 @@ func TestLocksUnrestrictedReportsTheSameChain(t *testing.T) {
 			t.Errorf("the report suggests an action:\n%s", text)
 		}
 	}
+}
+
+// The other connections of the server's pool are not open transactions of the database to report: a call made
+// while another one runs used to list the server itself. A session of the same role from another program stays.
+// Behind a transaction pooler, PgBouncer sets the client's application_name on the server connection it lends.
+func TestLocksLeavesOutTheServersOwnSessions(t *testing.T) {
+	for name, dsn := range map[string]string{"direct": testpg.RO(t), "pgbouncer": testpg.Bouncer(t)} {
+		t.Run(name, func(t *testing.T) { leavesOutOwnSessions(t, dsn) })
+	}
+}
+
+func leavesOutOwnSessions(t *testing.T, dsn string) {
+	ctx := context.Background()
+	cfg, d := newDB(t, dsn)
+	held, release, done := make(chan int32, 1), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- d.ReadOnly(ctx, func(ctx context.Context, tx pgx.Tx) error {
+			var p int32
+			if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&p); err != nil {
+				return err
+			}
+			held <- p
+			<-release
+			return nil
+		})
+	}()
+	var own int32
+	select {
+	case own = <-held:
+	case err := <-done:
+		t.Fatalf("the pool transaction did not start: %v", err)
+	}
+
+	other := conn(t, dsn)
+	tx, err := other.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr := callWith(t, cfg, d)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if isErr {
+		t.Fatal(text)
+	}
+	_, sessions, _ := strings.Cut(text, "-- open transactions")
+	if strings.Contains(sessions, fmt.Sprintf("\n%d,", own)) {
+		t.Errorf("the open transactions list pid %d, a connection of the server's own pool:\n%s", own, text)
+	}
+	findRow(t, sessions, fmt.Sprintf("%d,", pid(t, other)))
 }
