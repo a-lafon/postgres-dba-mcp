@@ -384,7 +384,7 @@ After the first connection the server logs on stderr what the role reads, `role 
 
 It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
 
-With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role can read at least one user table or view (`SELECT` on the table or on one of its columns, and `USAGE` on its schema), or when it cannot check. Tables and views of an extension, such as the `pg_stat_statements` view, are not counted.
+With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role is a superuser or a member of `pg_read_all_data`, when it can read at least one user table or view, or when it cannot check. A table or view counts when the role, or a role it can switch to with `SET ROLE`, has `SELECT` on it or on one of its columns, with or without `USAGE` on its schema: `pg_stats` shows the most common values of every table the role may select from. The objects of an extension count too, except those every role or `pg_monitor` may read, such as the `pg_stat_statements` view.
 
 ## Production data
 
@@ -521,7 +521,7 @@ id,name,created_at
 
 ## Query texts
 
-`get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show the text of queries that other sessions ran, read from `pg_stat_statements` and `pg_stat_activity`. `pg_stat_statements` replaces most constants by `$n` itself, but keeps the literals of utility statements (`ALTER ROLE … PASSWORD '…'`, `COPY (SELECT …) TO …`) and every comment; `pg_stat_activity` shows the text as the client sent it. Before showing a text, these tools pass it through PostgreSQL's own lexer (libpg_query): every constant (string in any quoting, number, bit string) is replaced by a `$n` placeholder numbered after the parameters the text already has, every comment is removed, and whitespace runs become one space.
+`get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show the text of queries that other sessions ran, read from `pg_stat_statements` and `pg_stat_activity`. `pg_stat_statements` replaces most constants by `$n` itself, but keeps the literals of utility statements (`ALTER ROLE … PASSWORD '…'`, `COPY (SELECT …) TO …`) and every comment; `pg_stat_activity` shows the text as the client sent it. Before showing a text, these tools pass it through PostgreSQL's own lexer (libpg_query): every constant (string in any quoting, number, bit string) is replaced by a `$n` placeholder numbered after the parameters the text already has, every comment is removed, and whitespace runs become one space. A plain string with a backslash before a quote (`'O\'Brien'`) reads differently when the session that ran it had `standard_conforming_strings` off, so the text is cut before that string and ends with `…`.
 
 ```
 ALTER ROLE app PASSWORD 'hunter2'                             ->  ALTER ROLE app PASSWORD $1

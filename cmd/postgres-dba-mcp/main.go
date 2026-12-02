@@ -115,6 +115,9 @@ func requireObserver(ctx context.Context, d *db.DB) error {
 	if err != nil {
 		return fmt.Errorf("cannot check the role: %w", err)
 	}
+	if a.ReadsAll {
+		return fmt.Errorf("role %s reads every table, those created later too (superuser or pg_read_all_data); the observer level reads none (postgres-dba-mcp role --help)", a.Role)
+	}
 	if a.Readable > 0 {
 		return fmt.Errorf("%s; the observer level reads none (postgres-dba-mcp role --help)", a)
 	}

@@ -26,6 +26,20 @@ func TestEraseLiterals(t *testing.T) {
 		{"cut inside a comment", "SELECT * FROM t WHERE id = 7 /* user=alice@exa", "SELECT * FROM t WHERE id = $1 …"},
 		{"cut inside a dollar quote", "SELECT $$secret val", "SELECT …"},
 		{"cut inside a quoted identifier", `SELECT 1 AS "half`, "SELECT $1 AS …"},
+		// With standard_conforming_strings off, \' does not end a plain string: the value would follow as names.
+		{"backslash quote in a plain string", `ALTER ROLE app PASSWORD 'ab\'secret-pw'`, "ALTER ROLE app PASSWORD …"},
+		{"cut at the first escaped quote", `SELECT 'x', 1 FROM t WHERE n = 'O\'Brien secret' AND id = 2`,
+			"SELECT $1, $2 FROM t WHERE n = …"},
+		// Read with it off, the string ends early and the next string starts where this lexer sees names.
+		{"escaped quote before a doubled one", `SELECT 'O\'', name FROM t WHERE c = 'secret 4111'`, "SELECT …"},
+		{"escaped quote after a string continuation", "SELECT 'a'\n'b\\' secret '", "SELECT …"},
+		{"three backslashes before the quote", `SELECT 'a\\\' secret', 1`, "SELECT …"},
+		{"escaped backslash before the quote kept", `SELECT 'a\\', 1`, "SELECT $1, $2"},
+		{"regular expression kept", `SELECT * FROM t WHERE c ~ '^\d+$'`, "SELECT * FROM t WHERE c ~ $1"},
+		{"escape string not cut", `SELECT E'O\'Brien', 2`, "SELECT $1, $2"},
+		// The lexer refuses these without a usable position, or after the cut: nothing of the text is shown.
+		{"invalid byte in an escape string", `SELECT E'zq7x \xff' FROM t`, Unreadable},
+		{"invalid surrogate in an escape string", `SELECT E'zq7x \uD800' FROM t`, Unreadable},
 		{"empty", "", ""},
 	}
 	for _, tt := range tests {

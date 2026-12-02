@@ -19,10 +19,12 @@ const auditTimeout = 30 * time.Second
 const auditLabel = "/* role audit of postgres-dba-mcp, once after the first connection */"
 
 // userRelations filters pg_class c joined to pg_namespace n down to the tables, views and foreign tables of the
-// database's own schemas, without the objects of an extension (the pg_stat_statements view is granted to PUBLIC).
+// database's own schemas.
 const userRelations = `c.relkind IN ('r', 'p', 'v', 'm', 'f')
-    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-    AND NOT EXISTS (SELECT 1 FROM pg_depend d
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'`
+
+// extensionObject is true when c belongs to an extension.
+const extensionObject = `EXISTS (SELECT 1 FROM pg_depend d
                     WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`
 
 // auditRoleSQL reads the attributes of the current role, its (transitive) memberships, the user tables PUBLIC may
@@ -35,7 +37,7 @@ const auditRoleSQL = `WITH RECURSIVE ` + auditLabel + ` m(roleid) AS (
 ),
 pub AS (
   SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE ` + userRelations + `
+  WHERE ` + userRelations + ` AND NOT ` + extensionObject + `
     AND (EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 0 AND x.privilege_type = 'SELECT')
          OR EXISTS (SELECT 1 FROM pg_attribute a, aclexplode(a.attacl) x
                     WHERE a.attrelid = c.oid AND x.grantee = 0 AND x.privilege_type = 'SELECT'))
@@ -57,14 +59,24 @@ SELECT r.rolname, r.rolsuper, r.rolbypassrls,
 FROM pg_roles r WHERE r.rolname = current_user`
 
 // readAccessSQL counts the user tables and views, and those the current role may read: SELECT on the table or on
-// one of its columns, and USAGE on its schema. It names at most 6 readable ones.
-const readAccessSQL = `SELECT ` + auditLabel + ` current_user::text, count(*) FILTER (WHERE readable), count(*),
-  coalesce((array_agg(name ORDER BY name) FILTER (WHERE readable))[1:6], '{}')
+// one of its columns, held or reached by SET ROLE, as anyone holding its password can. Schema USAGE is not needed:
+// pg_stats shows the most common values of every table the role may select from. Extension objects count too,
+// except those PUBLIC or pg_monitor may read (the pg_stat_statements view, pg_buffercache). It names at most 6
+// readable ones, and says whether the role reads every table: superuser or member of pg_read_all_data.
+const readAccessSQL = `WITH ` + auditLabel + ` setroles AS (
+  SELECT oid FROM pg_roles WHERE pg_has_role(oid, 'MEMBER') AND NOT pg_has_role(oid, 'USAGE')
+)
+SELECT current_user::text, count(*) FILTER (WHERE readable), count(*),
+  coalesce((array_agg(name ORDER BY name) FILTER (WHERE readable))[1:6], '{}'),
+  pg_has_role('pg_read_all_data', 'MEMBER')
 FROM (
   SELECT format('%I.%I', n.nspname, c.relname) AS name,
-    coalesce(has_schema_privilege(n.oid, 'USAGE') AND has_any_column_privilege(c.oid, 'SELECT'), false) AS readable
+    coalesce(has_any_column_privilege(c.oid, 'SELECT')
+      OR EXISTS (SELECT 1 FROM setroles s WHERE has_any_column_privilege(s.oid, c.oid, 'SELECT')), false) AS readable
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE ` + userRelations + `
+    AND NOT (` + extensionObject + ` AND (has_any_column_privilege('public', c.oid, 'SELECT')
+                                    OR has_any_column_privilege('pg_monitor', c.oid, 'SELECT')))
 ) t`
 
 // newestTestedMajor is the newest PostgreSQL major of the CI matrix, the newest one whose volatile built-in functions
@@ -143,6 +155,7 @@ type Access struct {
 	Role            string
 	Readable, Total int64
 	Names           []string // the first readable ones, by name, at most 6
+	ReadsAll        bool     // superuser or member of pg_read_all_data: every table, those created later too
 }
 
 // String returns "role <r>: reads <n> of <m> tables and views", followed by the first readable names.
@@ -157,7 +170,7 @@ func (a Access) String() string {
 // ReadAccess counts the user tables and views the role of tx may read.
 func ReadAccess(ctx context.Context, tx pgx.Tx) (Access, error) {
 	var a Access
-	err := tx.QueryRow(ctx, readAccessSQL).Scan(&a.Role, &a.Readable, &a.Total, &a.Names)
+	err := tx.QueryRow(ctx, readAccessSQL).Scan(&a.Role, &a.Readable, &a.Total, &a.Names, &a.ReadsAll)
 	return a, err
 }
 
