@@ -158,6 +158,8 @@ func SecurityDefiner(t testing.TB) {
 		"CREATE FUNCTION secdef_it.peek_immutable() RETURNS text LANGUAGE sql IMMUTABLE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
 		"CREATE FUNCTION secdef_it.peek_volatile() RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
 		"CREATE FUNCTION secdef_it.peek_field(text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
+		"CREATE FUNCTION secdef_it.peek_step(text, int) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
+		"CREATE AGGREGATE secdef_it.peek_agg(int) (SFUNC = secdef_it.peek_step, STYPE = text)",
 	)
 	t.Cleanup(func() { exec("DROP SCHEMA secdef_it CASCADE") })
 }

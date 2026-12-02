@@ -717,4 +717,15 @@ func TestSecurityDefinerRefused(t *testing.T) {
 	if text := allowed.ok(t, "SELECT secdef_it.peek_stable() AS v"); !strings.Contains(text, testpg.Secret) {
 		t.Errorf("--allow-function does not lift the refusal: %q", text)
 	}
+	// An aggregate runs its transition function, which its own catalog row does not describe.
+	const agg = "SELECT secdef_it.peek_agg(x) AS v FROM (VALUES (1)) AS r(x)"
+	want := "ERROR: restricted mode: secdef_it.peek_step() (run by the aggregate secdef_it.peek_agg()) is SECURITY DEFINER, " +
+		"so it runs with the rights of its owner, not those of the server's role; pass --allow-function secdef_it.peek_agg to call it anyway"
+	if text, isErr := c.exec(t, agg); !isErr || text != want {
+		t.Errorf("%s:\n got %v %q\nwant %q", agg, isErr, text, want)
+	}
+	allowedAgg := newClient(t, testpg.RO(t), "--allow-function=secdef_it.peek_agg")
+	if text := allowedAgg.ok(t, agg); !strings.Contains(text, testpg.Secret) {
+		t.Errorf("--allow-function does not lift the refusal of the aggregate: %q", text)
+	}
 }
