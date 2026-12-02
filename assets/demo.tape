@@ -19,7 +19,7 @@
 # (Wait+Screen cannot detect the end: it reads the top rows of the buffer, not the scrolled view).
 # --settings claudeMdExcludes keeps the machine owner's ~/.claude/CLAUDE.md out of the demo session
 # (--setting-sources project does not); ~/pagila/CLAUDE.md is still loaded.
-# Height 1210: the smallest that holds scene 1 (question, lock report, answer) with the font size kept.
+# Height 1210: holds scene 1 (question, lock report, answer) with the font size kept.
 # Questions 1 and 2 share one session (question 2 refers to question 1); Claude Code is restarted, hidden,
 # before question 3 so that the scene opens on its header.
 #
@@ -28,13 +28,13 @@
 #   python3 assets/demo-overlays.py      # writes cap1..3.png and box1..3.png (needs rsvg-convert)
 #   ffmpeg -i raw.gif -i cap1.png -i cap2.png -i cap3.png -i box1.png -i box2.png -i box3.png -filter_complex \
 #     "[0]crop=1640:1186:0:0,pad=1640:1256:0:0:color=0x1e3b36[b];[b][1]overlay=enable='lt(t,12.9)'[c1];
-#      [c1][2]overlay=enable='between(t,12.9,23.56)'[c2];[c2][3]overlay=enable='gte(t,23.56)'[c3];
-#      [c3][4]overlay=enable='between(t,5.3,12.9)'[d1];[d1][5]overlay=enable='between(t,16.5,23.56)'[d2];
+#      [c1][2]overlay=enable='between(t,12.9,23.48)'[c2];[c2][3]overlay=enable='gte(t,23.48)'[c3];
+#      [c3][4]overlay=enable='between(t,5.3,12.9)'[d1];[d1][5]overlay=enable='between(t,16.5,23.48)'[d2];
 #      [d2][6]overlay=enable='gte(t,29.9)',split[x][y];[x]palettegen=max_colors=256:stats_mode=diff[p];
 #      [y][p]paletteuse=dither=none:diff_mode=rectangle" assets/demo.gif
 # The crop drops the 24 px bottom margin and the band takes its place. The times and the frame positions were
-# measured on the take that is published: scene 2 starts at 12.9 s and scene 3 at 23.56 s, and the answers are
-# complete at 4.64 s, 15.8 s and 29.2 s. Claude's answers differ from one take to the next, so measure them again
+# measured on the take that is published: scene 2 starts at 12.9 s and scene 3 at 23.48 s, and the answers are
+# complete at 4.68 s, 15.76 s and 29.16 s. Claude's answers differ from one take to the next, so measure them again
 # after a new recording (ffmpeg -i raw.gif -vf "select='gt(scene,0.02)',showinfo" -f null -) and adjust both
 # the command above and the positions in demo-overlays.py.
 
