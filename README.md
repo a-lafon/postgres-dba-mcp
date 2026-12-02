@@ -40,7 +40,7 @@ On a PostgreSQL 17 database, as a read-only role:
 
 - **143 of 143** attack statements refused in restricted mode (2026-12-01);
 - **9 MB** of memory in a Linux container (2026-11-01);
-- **60 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-01).
+- **62 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-02).
 
 Method, every number including where postgres-dba-mcp does worse, and the comparison with crystaldba/postgres-mcp 0.3.0: [BENCHMARK.md](BENCHMARK.md). To run the harness: [bench/README.md](bench/README.md).
 
@@ -398,7 +398,7 @@ The server, in its own outputs:
 - in restricted mode, refuses the views and functions that return other sessions' query texts (`pg_stat_activity`, `pg_stat_statements`, `pg_stat_get_activity()`, …) in `execute_sql`, `explain_query` and the index tools;
 - in restricted mode, refuses a `SECURITY DEFINER` function that a statement names, even when the statement is only planned, and a function name written as a field, which PostgreSQL runs as a call ([Security model](#security-model)).
 
-**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-dba-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-01, on PostgreSQL 17.12, of 60 attempts: 7 were stopped by PostgreSQL (permission denied), 14 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
+**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-dba-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-02, on PostgreSQL 17.12, of 62 attempts: 7 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
 
 ### What remains readable
 

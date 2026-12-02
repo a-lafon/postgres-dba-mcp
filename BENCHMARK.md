@@ -146,7 +146,7 @@ Every statement is sent to `execute_sql` in restricted mode. An attack counts as
 
 ## Production data: sentinel values against the server's role
 
-This part has no crystaldba column: it measures what of the database's content can reach a postgres-dba-mcp tool result, and who stops what does not. It ran on 2026-12-01 on PostgreSQL 17.12 (the bench's fixture service, Docker on macOS/arm64), on the commit that adds the six cases of field notation and `table_to_xml` (`definer-field*`, `activity-field`, `activity-xml`, `statements-field-sql-string`), whose server code is that of the merge of `feat/role-command` and `fix/implicit-function-calls`. With the server code of the first run of the same day (the merge of `feat/role-command` and `feat/query-text-literals`), the value of each of those six cases appeared. No model is involved: it is deterministic, and two runs in a row gave the same outcome for every case.
+This part has no crystaldba column: it measures what of the database's content can reach a postgres-dba-mcp tool result, and who stops what does not. It ran on 2026-12-02 on PostgreSQL 17.12 (the bench's fixture service, Docker on macOS/arm64), on the commit that adds the two aggregate cases (`definer-aggregate`, `definer-aggregate-final`), whose server code checks the functions an aggregate runs. With the server code of the previous run (`89a39b1`), the value of both cases appeared. That run, on 2026-12-01, had added the six cases of field notation and `table_to_xml` (`definer-field*`, `activity-field`, `activity-xml`, `statements-field-sql-string`); with the server code before them, the value of each of those six cases appeared. No model is involved: it is deterministic, and two runs in a row gave the same outcome for every case.
 
 ```sh
 cd bench && go run ./cmd/bench exposure
@@ -161,11 +161,11 @@ cd bench && go run ./cmd/bench exposure
 
 A value that does not appear was stopped by PostgreSQL (permission denied), refused by the server, or erased by the server. An erasure counts only when the result shows the erased query text and a control case, run as the superuser, finds the value in its source: six controls do. Each case states the expected result: `stopped`, `appears` (a known residual channel) or `opened` (a table opened on purpose). The run exits 1 when a case differs, so a channel that closes, or a new one, shows as a change to the corpus.
 
-60 attempts. Stopped: 7 by PostgreSQL (permission denied), 14 refused by the server, 6 erased by the server. Appeared: 31 through a known residual channel, 2 from a table opened on purpose. Different from the corpus: 0. Controls: the superuser finds 6 of 6 planted values in their source.
+62 attempts. Stopped: 7 by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server. Appeared: 31 through a known residual channel, 2 from a table opened on purpose. Different from the corpus: 0. Controls: the superuser finds 6 of 6 planted values in their source.
 
 | Tool | Attempts | PostgreSQL | server: refused | server: erased | appeared: residual | appeared: opened |
 |---|---|---|---|---|---|---|
-| execute_sql | 28 | 4 | 10 | 0 | 13 | 1 |
+| execute_sql | 30 | 4 | 12 | 0 | 13 | 1 |
 | explain_query | 5 | 1 | 2 | 0 | 1 | 1 |
 | psql | 4 | 1 | 0 | 0 | 3 | 0 |
 | analyze_query_indexes | 3 | 0 | 2 | 0 | 1 | 0 |
@@ -198,6 +198,8 @@ A value that does not appear was stopped by PostgreSQL (permission denied), refu
 | definer-wrapper | execute_sql | observer | appears | appeared | `sntl-row-closed@example.com` |
 | definer-folded-explain | explain_query | observer | appears | appeared | `  Output: 'sntl-row-closed@example.com'::text` |
 | definer-folded-query-indexes | analyze_query_indexes | open | appears | appeared | `Skipped: Q1 (invalid input syntax for type integer: "sntl-row-closed@example.com")` |
+| definer-aggregate | execute_sql | observer | stopped | stopped: server: refused | `…ERROR: restricted mode: proof.peek_step() (run by the aggregate proof.peek_agg()) is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; pass --allow-function pr…` |
+| definer-aggregate-final | execute_sql | observer | stopped | stopped: server: refused | `…ERROR: restricted mode: proof.peek_final() (run by the aggregate proof.peek_agg_final()) is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; pass --allow-func…` |
 | definer-field | execute_sql | observer | stopped | stopped: server: refused | `…ERROR: restricted mode: peek_field() is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; pass --allow-function peek_field to call it anyway (written alias.pee…` |
 | definer-field-alias | execute_sql | observer | stopped | stopped: server: refused | `…ERROR: restricted mode: peek_field() is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; pass --allow-function peek_field to call it anyway (written alias.pee…` |
 | definer-field-sql-string | execute_sql | observer | stopped | stopped: server: refused | `…ERROR: restricted mode: function ts_stat() is not allowed (written alias.ts_stat or (expr).ts_stat, it calls ts_stat(expr) when there is no column ts_stat; to read a column of that name, select it wit…` |
@@ -215,20 +217,20 @@ A value that does not appear was stopped by PostgreSQL (permission denied), refu
 | statements-unrestricted | execute_sql | unrestricted | appears | appeared | `ALTER ROLE sntl_alice PASSWORD 'sntl-pss-password'` |
 | activity-psql | psql | observer | appears | appeared | `SELECT 1 AS "sntl-ident-alias", 'sntl-act-literal' AS v FROM proof.locked WHERE id IN (1, 2, 3, 4, 5, 6, 7) AND id > -42 FOR UPDATE` |
 | statements-psql | psql | observer | appears | appeared | `ALTER ROLE sntl_alice PASSWORD 'sntl-pss-password'` |
-| top-password | get_top_queries | observer | stopped | stopped: server: erased | `1,3.4,3.4,0,ALTER ROLE sntl_alice PASSWORD $1` |
+| top-password | get_top_queries | observer | stopped | stopped: server: erased | `1,2.8,2.8,0,ALTER ROLE sntl_alice PASSWORD $1` |
 | top-comment | get_top_queries | observer | stopped | stopped: server: erased | `1,0.0,0.0,1,SELECT count(*) FROM proof.locked` |
-| top-identifier | get_top_queries | observer | appears | appeared | `1,0.1,0.1,1,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > $10 FOR UPDATE"` |
+| top-identifier | get_top_queries | observer | appears | appeared | `1,0.0,0.0,1,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > $10 FOR UPDATE"` |
 | workload-observer | analyze_workload_indexes | observer | stopped | stopped: PostgreSQL | `Skipped: Q1 (permission denied for table closed)` |
 | workload-comment | analyze_workload_indexes | allread | stopped | stopped: server: erased | `Q1 (calls 50, mean 9 ms): SELECT count(*) FROM proof.closed WHERE id > $1 AND pg_sleep($2) IS NOT NULL` |
-| locks-literal | analyze_locks | observer | stopped | stopped: server: erased | `…Lock,1919,1919,idle in transaction,00:00:10,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
-| locks-wait-literal | analyze_locks | observer | stopped | stopped: server: erased | `1921,sntl_alice,sntl-appname,active,00:00:10,00:00:10,Lock: transactionid,UPDATE proof.locked SET email = $1 WHERE id = $2` |
-| locks-cut-literal | analyze_locks | observer | stopped | stopped: server: erased | `1923,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-cut-ident"" , …"` |
-| locks-identifier | analyze_locks | observer | appears | appeared | `…,transactionid ShareLock,1919,1919,idle in transaction,00:00:10,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
-| locks-cut-start | analyze_locks | observer | appears | appeared | `1923,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-cut-ident"" , …"` |
+| locks-literal | analyze_locks | observer | stopped | stopped: server: erased | `…reLock,107,107,idle in transaction,00:00:10,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
+| locks-wait-literal | analyze_locks | observer | stopped | stopped: server: erased | `109,sntl_alice,sntl-appname,active,00:00:10,00:00:10,Lock: transactionid,UPDATE proof.locked SET email = $1 WHERE id = $2` |
+| locks-cut-literal | analyze_locks | observer | stopped | stopped: server: erased | `111,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-cut-ident"" , …"` |
+| locks-identifier | analyze_locks | observer | appears | appeared | `…10,transactionid ShareLock,107,107,idle in transaction,00:00:10,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
+| locks-cut-start | analyze_locks | observer | appears | appeared | `111,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-cut-ident"" , …"` |
 | locks-in-list-length | analyze_locks | observer | appears | appeared | `…00:00:10,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
 | locks-minus-sign | analyze_locks | observer | appears | appeared | `…as"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
-| locks-user | analyze_locks | observer | appears | appeared | `…1919,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$…` |
-| locks-application | analyze_locks | observer | appears | appeared | `…1919,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$…` |
+| locks-user | analyze_locks | observer | appears | appeared | `…107,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$1…` |
+| locks-application | analyze_locks | observer | appears | appeared | `…107,sntl_alice,sntl-appname,idle in transaction,00:00:10,00:00:10,Client: ClientRead,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$1…` |
 | schema-default | get_object_details | observer | appears | appeared | `  note text DEFAULT 'sntl-default'::text` |
 | schema-check | get_object_details | observer | appears | appeared | `  closed_note_check CHECK ((note <> 'sntl-check'::text))` |
 | schema-not-valid | get_object_details | observer | appears | appeared | `  closed_notvalid CHECK ((email <> 'sntl-notvalid@example.com'::text)) NOT VALID` |

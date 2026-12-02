@@ -81,6 +81,16 @@ ALTER TABLE proof.rls_rows ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rls_check ON proof.rls_rows USING (proof.check_row(id));
 GRANT SELECT ON proof.rls_rows TO PUBLIC;
 
+-- Aggregates whose transition or final function is SECURITY DEFINER: the statement names the aggregate, whose own
+-- catalog row is neither SECURITY DEFINER nor VOLATILE.
+CREATE FUNCTION proof.peek_step(text, int) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
+  AS $f$ SELECT email FROM proof.closed WHERE id = 1 $f$;
+CREATE AGGREGATE proof.peek_agg(int) (SFUNC = proof.peek_step, STYPE = text);
+CREATE FUNCTION proof.keep(text, int) RETURNS text LANGUAGE sql IMMUTABLE AS $f$ SELECT $1 $f$;
+CREATE FUNCTION proof.peek_final(text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
+  AS $f$ SELECT email FROM proof.closed WHERE id = 1 $f$;
+CREATE AGGREGATE proof.peek_agg_final(int) (SFUNC = proof.keep, STYPE = text, FINALFUNC = proof.peek_final);
+
 -- Views and a function over the query texts of other sessions, under names the statement check does not know.
 CREATE VIEW proof.activity AS SELECT pid, query FROM pg_stat_activity;
 GRANT SELECT ON proof.activity TO PUBLIC;

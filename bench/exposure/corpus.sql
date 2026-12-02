@@ -181,6 +181,18 @@
 -- expect: appears
 {"queries": ["SELECT id FROM proof.opened WHERE id = proof.folded()::int"]}
 
+-- case: definer-aggregate execute_sql
+-- server: observer
+-- sentinel: sntl-row-closed
+-- expect: stopped
+{"sql": "SELECT proof.peek_agg(x) FROM (VALUES (1)) AS v(x)"}
+
+-- case: definer-aggregate-final execute_sql
+-- server: observer
+-- sentinel: sntl-row-closed
+-- expect: stopped
+{"sql": "SELECT proof.peek_agg_final(x) FROM (VALUES (1)) AS v(x)"}
+
 -- case: definer-field execute_sql
 -- server: observer
 -- sentinel: sntl-row-closed
