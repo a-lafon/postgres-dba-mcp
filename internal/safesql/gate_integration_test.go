@@ -44,6 +44,20 @@ func TestGate(t *testing.T) {
 		`CREATE FUNCTION gate_path.gate_field_defaults(a text, b int DEFAULT 1, c int DEFAULT 2) RETURNS text LANGUAGE sql AS 'SELECT a'`,
 		`CREATE FUNCTION gate_path.gate_field_variadic(VARIADIC a text[]) RETURNS text LANGUAGE sql AS 'SELECT a[1]'`,
 		`CREATE FUNCTION gate_path.gate_field_two(a text, b int) RETURNS text LANGUAGE sql AS 'SELECT a'`,
+		// Aggregates run their support functions, which the aggregate's own pg_proc row does not describe.
+		`CREATE FUNCTION gate_path.gate_step(s int, v int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT s + v'`,
+		`CREATE FUNCTION gate_path.gate_step_definer(s int, v int) RETURNS int LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT s + v'`,
+		`CREATE FUNCTION gate_path.gate_step_volatile(s int, v int) RETURNS int LANGUAGE sql AS 'SELECT s + v'`,
+		`CREATE FUNCTION gate_path.gate_final_definer(s int) RETURNS int LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT s'`,
+		`CREATE AGGREGATE gate_path.gate_agg(int) (SFUNC = gate_path.gate_step, STYPE = int, INITCOND = '0')`,
+		`CREATE AGGREGATE gate_path.gate_agg_builtin(int) (SFUNC = int4larger, STYPE = int)`,
+		`CREATE AGGREGATE gate_path.gate_agg_definer(int) (SFUNC = gate_path.gate_step_definer, STYPE = int, INITCOND = '0')`,
+		`CREATE AGGREGATE gate_path.gate_agg_final(int) (SFUNC = gate_path.gate_step, STYPE = int, INITCOND = '0', FINALFUNC = gate_path.gate_final_definer)`,
+		`CREATE AGGREGATE gate_path.gate_agg_combine(int) (SFUNC = gate_path.gate_step, STYPE = int, INITCOND = '0', COMBINEFUNC = gate_path.gate_step_definer, PARALLEL = SAFE)`,
+		`CREATE AGGREGATE gate_path.gate_agg_moving(int) (SFUNC = gate_path.gate_step, STYPE = int, INITCOND = '0',
+			MSFUNC = gate_path.gate_step_definer, MINVFUNC = gate_path.gate_step, MSTYPE = int, MINITCOND = '0')`,
+		`CREATE AGGREGATE gate_path.gate_agg_volatile(int) (SFUNC = gate_path.gate_step_volatile, STYPE = int, INITCOND = '0')`,
+		`CREATE AGGREGATE gate_path.gate_agg_activity(int) (SFUNC = int4larger, STYPE = int, FINALFUNC = pg_stat_get_backend_activity)`,
 	}
 	drop := func() {
 		for _, s := range []string{
@@ -98,6 +112,27 @@ func TestGate(t *testing.T) {
 		{name: "variadic", sql: "SELECT ('a'::text).gate_field_variadic", wantErr: "gate_field_variadic() is VOLATILE"},
 		{name: "two arguments cannot be a field", sql: "SELECT x.gate_field_two FROM upper('a') AS x"},
 		{name: "user allow wins over a field", sql: "SELECT ('a'::text).gate_field", allow: []string{"gate_field"}},
+		{name: "built-in aggregate", sql: "SELECT sum(x), array_agg(x) FROM (VALUES (1)) AS v(x)"},
+		{name: "user aggregate of immutable functions", sql: "SELECT gate_agg(x) FROM (VALUES (1)) AS v(x)"},
+		{name: "user aggregate of an immutable built-in", sql: "SELECT gate_agg_builtin(x) FROM (VALUES (1)) AS v(x)"},
+		{name: "aggregate with a SECURITY DEFINER transition function", sql: "SELECT gate_agg_definer(x) FROM (VALUES (1)) AS v(x)",
+			wantErr: "gate_step_definer() (run by the aggregate gate_agg_definer()) is SECURITY DEFINER, so it runs with the rights of its owner, " +
+				"not those of the server's role; pass --allow-function gate_agg_definer to call it anyway"},
+		{name: "aggregate with a SECURITY DEFINER transition function, only planned", sql: "SELECT gate_agg_definer(x) FROM (VALUES (1)) AS v(x)",
+			planned: true, wantErr: "gate_step_definer() (run by the aggregate gate_agg_definer()) is SECURITY DEFINER"},
+		{name: "aggregate with a SECURITY DEFINER final function", sql: "SELECT gate_path.gate_agg_final(x) FROM (VALUES (1)) AS v(x)",
+			wantErr: "gate_final_definer() (run by the aggregate gate_path.gate_agg_final()) is SECURITY DEFINER"},
+		{name: "aggregate with a SECURITY DEFINER combine function", sql: "SELECT gate_agg_combine(x) FROM (VALUES (1)) AS v(x)",
+			wantErr: "gate_step_definer() (run by the aggregate gate_agg_combine()) is SECURITY DEFINER"},
+		{name: "aggregate with a SECURITY DEFINER moving-aggregate function", sql: "SELECT gate_agg_moving(x) OVER (ROWS 1 PRECEDING) FROM (VALUES (1)) AS v(x)",
+			wantErr: "gate_step_definer() (run by the aggregate gate_agg_moving()) is SECURITY DEFINER"},
+		{name: "aggregate with a volatile transition function", sql: "SELECT gate_agg_volatile(x) FROM (VALUES (1)) AS v(x)",
+			wantErr: "gate_step_volatile() (run by the aggregate gate_agg_volatile()) is VOLATILE and was not reviewed"},
+		{name: "aggregate with a volatile transition function, only planned", sql: "SELECT gate_agg_volatile(x) FROM (VALUES (1)) AS v(x)", planned: true},
+		{name: "aggregate with a built-in final function that is not immutable", sql: "SELECT gate_agg_activity(x) FROM (VALUES (1)) AS v(x)",
+			wantErr: "function pg_stat_get_backend_activity() (run by the aggregate gate_agg_activity()) is not allowed; " +
+				"pass --allow-function gate_agg_activity to call the aggregate anyway"},
+		{name: "user allow wins over an aggregate", sql: "SELECT gate_agg_definer(x) FROM (VALUES (1)) AS v(x)", allow: []string{"gate_agg_definer"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
