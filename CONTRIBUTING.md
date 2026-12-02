@@ -100,4 +100,58 @@ One line per package under `cmd/` and `internal/`. `cmd/postgres-steward-mcp/doc
 
 ## Releasing
 
-A release is cut by pushing a tag `v*`: `.github/workflows/release.yml` runs the tests, a goreleaser snapshot build with the smoke test of the binary and the image (`scripts/smoke-initialize.sh`), then `goreleaser release --clean`. It then publishes the npm packages that `scripts/npm-pack.sh` builds from `dist/` through trusted publishing, with no token: each of the six packages (`postgres-steward-mcp` and its five platform packages) names this repository and `release.yml` as its trusted publisher on npmjs.com, with "npm publish" allowed. npm discards a new trusted publisher that has not published within 2 days, so add one the day of a release. Check the pipeline locally with `goreleaser release --snapshot --clean`, which publishes nothing. Private vulnerability reporting must be enabled in the repository settings before the first tag, and the GHCR package made public after the first image is pushed.
+A release is cut by pushing a tag `v*`. `.github/workflows/release.yml` then runs, in this order:
+
+1. the tests, then a goreleaser snapshot build with the smoke test of the binary, the image and the npm packages (`scripts/smoke-initialize.sh`). Nothing is published yet;
+2. `scripts/release-preflight.sh`, which fails while one of the six npm packages is missing or the image on GHCR is not public;
+3. `goreleaser release --clean`: the GitHub release, the image on GHCR and the Homebrew cask;
+4. the MCP Registry, which verifies ownership by reading the image on GHCR;
+5. the six npm packages that `scripts/npm-pack.sh` builds from `dist/` (`postgres-steward-mcp` and its five platform packages), through trusted publishing, with no token.
+
+From step 3 on, running the job again does not repair a failure: the GitHub release exists, and the MCP Registry and npm take a version once. A registry step that failed can be run by hand from a checkout of the tag (`mcp-publisher login github`, then `mcp-publisher publish`). Anything else ships as the next patch version.
+
+Before a tag:
+
+- `server.json` carries the version of the tag, in `version` and in the image identifier. The workflow checks it first.
+- `goreleaser release --snapshot --clean` passes locally. It publishes nothing.
+- Each of the six npm packages names this repository and `release.yml` as its trusted publisher on npmjs.com, with "npm publish" allowed. npm discards a new trusted publisher that has not published within 2 days, so add one the day of a release.
+- Private vulnerability reporting is enabled in the repository settings.
+
+### First release under a new name
+
+npm and GHCR hold nothing under a new name, and the workflow cannot create it. npm accepts a trusted publisher only on a package that exists. GHCR creates a package private, and it stays private until someone changes it by hand. The pre-flight of step 2 stops the release while either is missing. Do this once, in this order, before pushing the tag:
+
+1. Rename the repository first when it takes the new name too: the trusted publishers on npm, the source label of the image and `server.json` all name it.
+2. Build everything locally, which publishes nothing:
+
+   ```sh
+   goreleaser release --snapshot --clean && scripts/npm-pack.sh dist/npm
+   ```
+
+3. Publish the six npm packages by hand, the launcher last, under a dist-tag of their own. They carry the pre-release version of the snapshot; the release then moves `latest` to its own version.
+
+   ```sh
+   for dir in dist/npm/postgres-steward-mcp-* dist/npm/postgres-steward-mcp; do
+     npm publish "./$dir" --access public --tag bootstrap
+   done
+   ```
+
+4. On npmjs.com, add the trusted publisher to each of the six packages, the day of the tag.
+5. Push one image of the snapshot, which creates the package on GHCR:
+
+   ```sh
+   docker login ghcr.io # with a token that has write:packages
+   docker push "$(docker image ls --format '{{.Repository}}:{{.Tag}}' ghcr.io/a-lafon/postgres-steward-mcp | grep -- '-amd64$' | head -n 1)"
+   ```
+
+6. In the settings of that package on GitHub, change its visibility to public, which cannot be undone. Under "Manage Actions access", check that this repository has the Write role and add it when it is missing: without it the workflow cannot push the image of the release.
+7. Run the pre-flight. It must print nothing and exit with 0:
+
+   ```sh
+   scripts/release-preflight.sh ghcr.io/a-lafon/postgres-steward-mcp $(ls dist/npm)
+   ```
+
+8. Push the tag.
+9. Once the release is out, deprecate the six bootstrap versions on npm (`npm deprecate <package>@<snapshot version> "use the release"`) and delete the snapshot image in the settings of the GHCR package.
+
+The pre-flight does not see everything: it cannot tell whether a trusted publisher is configured, nor whether the workflow may push to the GHCR package. Steps 4 and 6 are checked by hand.

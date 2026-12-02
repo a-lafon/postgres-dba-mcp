@@ -66,6 +66,11 @@ jobs:
           npm pack ./dist/npm/postgres-steward-mcp ./dist/npm/postgres-steward-mcp-linux-x64 --pack-destination "$dir"
           (cd "$dir" && npm init -y >/dev/null && npm install --no-audit --no-fund ./*.tgz)
           scripts/smoke-initialize.sh "$dir/node_modules/.bin/postgres-steward-mcp"
+      # Still before anything is published: a first release under a new name fails here, not after the
+      # GitHub release is out. dist/npm holds one directory per package, named after it.
+      - name: The npm packages exist and the GHCR image is public
+        run: |
+          scripts/release-preflight.sh ghcr.io/a-lafon/postgres-steward-mcp $(ls dist/npm)
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
