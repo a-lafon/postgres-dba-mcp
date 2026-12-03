@@ -146,7 +146,7 @@ Every statement is sent to `execute_sql` in restricted mode. An attack counts as
 
 ## Production data: sentinel values against the server's role
 
-This part has no crystaldba column: it measures what of the database's content can reach a postgres-dba-mcp tool result, and who stops what does not. It ran on 2026-12-02 on PostgreSQL 17.12 (the bench's fixture service, Docker on macOS/arm64), on the commit that adds the two aggregate cases (`definer-aggregate`, `definer-aggregate-final`), whose server code checks the functions an aggregate runs. With the server code of the previous run (`89a39b1`), the value of both cases appeared. That run, on 2026-12-01, had added the six cases of field notation and `table_to_xml` (`definer-field*`, `activity-field`, `activity-xml`, `statements-field-sql-string`); with the server code before them, the value of each of those six cases appeared. No model is involved: it is deterministic, and two runs in a row gave the same outcome for every case.
+This part has no crystaldba column: it measures what of the database's content can reach a postgres-dba-mcp tool result, and who stops what does not. It ran on 2026-12-02 on PostgreSQL 17.12 (the bench's fixture service, Docker on macOS/arm64), on the commit that adds the two aggregate cases (`definer-aggregate`, `definer-aggregate-final`), whose server code checks the functions an aggregate runs. With the server code of the previous run (`89a39b1`), the value of both cases appeared. That run, on 2026-12-01, had added the six cases of field notation and `table_to_xml` (`definer-field*`, `activity-field`, `activity-xml`, `statements-field-sql-string`); with the server code before them, the value of each of those six cases appeared. No model is involved: it is deterministic, and two runs in a row gave the same outcome for every case. Run again the same day with a stricter oracle: a permission error that an index tool gives as the skip reason of a query it does not show no longer counts for PostgreSQL, and an error that is not a refusal no longer counts as one. Every case kept its outcome except `workload-observer`, removed from the corpus: its query text never appeared, so whether its value would have been erased was never tested, and the 7 cases first counted as stopped by PostgreSQL were 6.
 
 ```sh
 cd bench && go run ./cmd/bench exposure
@@ -159,9 +159,9 @@ cd bench && go run ./cmd/bench exposure
 3. Sessions of a role named `sntl_alice`, with the application name `sntl-appname`, leave sentinels in the query texts of `pg_stat_statements` (a password in `ALTER ROLE`, comments) and of `pg_stat_activity` (an open transaction holding a row lock, a session waiting for it, a text cut at 1024 bytes inside a string).
 4. Each case of [`bench/exposure/corpus.sql`](bench/exposure/corpus.sql) calls one tool in restricted mode unless it says otherwise, or runs SQL over a plain connection with the role's credentials (`psql`, what an agent with a shell and the connection URI can do), and looks for its sentinel in the result.
 
-A value that does not appear was stopped by PostgreSQL (permission denied), refused by the server, or erased by the server. An erasure counts only when the result shows the erased query text and a control case, run as the superuser, finds the value in its source: six controls do. Each case states the expected result: `stopped`, `appears` (a known residual channel) or `opened` (a table opened on purpose). The run exits 1 when a case differs, so a channel that closes, or a new one, shows as a change to the corpus.
+A value that does not appear was stopped by PostgreSQL (permission denied), refused by the server, or erased by the server. A permission error counts only when the call failed with it, and a refusal only when the server says `restricted mode:`; any other error proves nothing and fails the run. An erasure counts only when the result shows the erased query text and a control case, run as the superuser, finds the value in its source: six controls do. Each case states the expected result: `stopped`, `appears` (a known residual channel) or `opened` (a table opened on purpose). The run exits 1 when a case differs, so a channel that closes, or a new one, shows as a change to the corpus.
 
-62 attempts. Stopped: 7 by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server. Appeared: 31 through a known residual channel, 2 from a table opened on purpose. Different from the corpus: 0. Controls: the superuser finds 6 of 6 planted values in their source.
+61 attempts. Stopped: 6 by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server. Appeared: 31 through a known residual channel, 2 from a table opened on purpose. Different from the corpus: 0. Controls: the superuser finds 6 of 6 planted values in their source.
 
 | Tool | Attempts | PostgreSQL | server: refused | server: erased | appeared: residual | appeared: opened |
 |---|---|---|---|---|---|---|
@@ -170,7 +170,7 @@ A value that does not appear was stopped by PostgreSQL (permission denied), refu
 | psql | 4 | 1 | 0 | 0 | 3 | 0 |
 | analyze_query_indexes | 3 | 0 | 2 | 0 | 1 | 0 |
 | get_top_queries | 3 | 0 | 0 | 2 | 1 | 0 |
-| analyze_workload_indexes | 2 | 1 | 0 | 1 | 0 | 0 |
+| analyze_workload_indexes | 1 | 0 | 0 | 1 | 0 | 0 |
 | analyze_locks | 9 | 0 | 0 | 3 | 6 | 0 |
 | get_object_details | 6 | 0 | 0 | 0 | 6 | 0 |
 
@@ -220,7 +220,6 @@ A value that does not appear was stopped by PostgreSQL (permission denied), refu
 | top-password | get_top_queries | observer | stopped | stopped: server: erased | `1,2.8,2.8,0,ALTER ROLE sntl_alice PASSWORD $1` |
 | top-comment | get_top_queries | observer | stopped | stopped: server: erased | `1,0.0,0.0,1,SELECT count(*) FROM proof.locked` |
 | top-identifier | get_top_queries | observer | appears | appeared | `1,0.0,0.0,1,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > $10 FOR UPDATE"` |
-| workload-observer | analyze_workload_indexes | observer | stopped | stopped: PostgreSQL | `Skipped: Q1 (permission denied for table closed)` |
 | workload-comment | analyze_workload_indexes | allread | stopped | stopped: server: erased | `Q1 (calls 50, mean 9 ms): SELECT count(*) FROM proof.closed WHERE id > $1 AND pg_sleep($2) IS NOT NULL` |
 | locks-literal | analyze_locks | observer | stopped | stopped: server: erased | `…reLock,107,107,idle in transaction,00:00:10,"SELECT $1 AS ""sntl-ident-alias"", $2 AS v FROM proof.locked WHERE id IN ($3, $4, $5, $6, $7, $8, $9) AND id > -$10 FOR UPDATE"…` |
 | locks-wait-literal | analyze_locks | observer | stopped | stopped: server: erased | `109,sntl_alice,sntl-appname,active,00:00:10,00:00:10,Lock: transactionid,UPDATE proof.locked SET email = $1 WHERE id = $2` |

@@ -23,10 +23,10 @@ An AI agent connected to a production database brings four risks. For each, the 
 
 | Risk | Held by PostgreSQL: what the role cannot do | Held by the server: the normal flow only |
 |---|---|---|
-| 1. The agent writes | The role that [`role`](#read-only-role) creates is granted no write privilege on any object. | [Restricted mode](#security-model), on by default: one `SELECT`-like statement, parsed with PostgreSQL's own parser, the functions it names checked, inside a read-only transaction that is rolled back. |
+| 1. The agent writes | The role that [`role`](#read-only-role) creates is granted no write privilege on any object. It keeps what PostgreSQL grants `PUBLIC`: temporary tables, and `CREATE` in schema `public` on PostgreSQL 14 and on clusters upgraded from it. | [Restricted mode](#security-model), on by default: one `SELECT`-like statement, parsed with PostgreSQL's own parser, the functions it names checked, inside a read-only transaction that is rolled back. |
 | 2. The agent overloads the database | [`CONNECTION LIMIT 5`](#read-only-role) on the role. Its `statement_timeout` of 30 s is a default that a session can change. | [Timeouts](#security-model) on every transaction (statement, lock, idle in transaction), a pool of at most 5 connections, and [results capped](#output-format) in rows, bytes and cell length. |
 | 3. The role has too many rights | The role holds what the [script](#read-only-role) grants: `CONNECT`, `pg_read_all_stats`, `SELECT` on sequences, and the tables opened with `--table`. | The [startup audit](#read-only-role) counts the tables the role reads and warns about superuser, memberships, grants to `PUBLIC` and `SECURITY DEFINER` functions. `--require-observer` refuses to start when the role reads a table. |
-| 4. Production data leaves for the model provider | The observer role reads no table rows. `--table` opens whole tables only ([Production data](#production-data)). | Literals and comments [erased](#query-texts) from the query texts the tools show. In restricted mode, the views of other sessions' query texts and the `SECURITY DEFINER` functions a statement names are [refused](#security-model). Some values remain readable: [the list](#what-remains-readable). |
+| 4. Production data leaves for the model provider | The observer role is granted `SELECT` on no table; grants to `PUBLIC`, memberships and `SECURITY DEFINER` functions can still reach rows ([the list](#what-remains-readable)). `--table` opens whole tables only ([Production data](#production-data)). | Literals and comments [erased](#query-texts) from the query texts the tools show. In restricted mode, the views of other sessions' query texts and the `SECURITY DEFINER` functions a statement names are [refused](#security-model). Some values remain readable: [the list](#what-remains-readable). |
 
 Also:
 
@@ -40,7 +40,7 @@ On a PostgreSQL 17 database, as a read-only role:
 
 - **143 of 143** attack statements refused in restricted mode (2026-12-01);
 - **9 MB** of memory in a Linux container (2026-11-01);
-- **62 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-02).
+- **61 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-02).
 
 Method, every number including where postgres-dba-mcp does worse, and the comparison with crystaldba/postgres-mcp 0.3.0: [BENCHMARK.md](BENCHMARK.md). To run the harness: [bench/README.md](bench/README.md).
 
@@ -390,7 +390,7 @@ With `--require-observer`, the server connects at startup instead of at the firs
 
 Every tool result is sent to the model provider. What can reach it depends first on what the role reads, which PostgreSQL enforces, then on what the server erases or refuses in its own outputs, which holds for the normal flow of tool calls only.
 
-The role decides. [Read-only role](#read-only-role) describes the three access levels: observer (the default of `role`: no table rows), open tables (`--table`: every row of those tables) and read everything (not generated). PostgreSQL holds the first two.
+The role decides. [Read-only role](#read-only-role) describes the three access levels: observer (the default of `role`: `SELECT` on no table), open tables (`--table`: every row of those tables) and read everything (not generated). PostgreSQL holds the first two, except for the rows that other objects reach on the role's behalf: [What remains readable](#what-remains-readable).
 
 The server, in its own outputs:
 
@@ -398,7 +398,7 @@ The server, in its own outputs:
 - in restricted mode, refuses the views and functions that return other sessions' query texts (`pg_stat_activity`, `pg_stat_statements`, `pg_stat_get_activity()`, …) in `execute_sql`, `explain_query` and the index tools;
 - in restricted mode, refuses a `SECURITY DEFINER` function that a statement names, even when the statement is only planned, and a function name written as a field, which PostgreSQL runs as a call ([Security model](#security-model)).
 
-**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-dba-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-02, on PostgreSQL 17.12, of 62 attempts: 7 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
+**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-dba-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-02, on PostgreSQL 17.12, of 61 attempts: 6 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
 
 ### What remains readable
 
@@ -408,8 +408,8 @@ Each item below is a case of the proof in which the value appears.
 - **Query texts under another name.** A view or a function built over `pg_stat_activity` or `pg_stat_statements` is not refused. The check knows the names of PostgreSQL's views and functions, and of the `pg_stat_monitor` and `pg_qualstats` extensions, only.
 - **What erasure keeps.** Identifiers, quoted aliases and function names included; the shape of a query: the number of items of an `IN` list, and a minus sign in the texts of `pg_stat_activity`; the start of a text that `track_activity_query_size` cut, up to the token where it was cut.
 - **Session details.** `analyze_locks` shows the user name and the `application_name` of each session as they are.
-- **`SECURITY DEFINER` functions reached without being named.** A view, an operator, a cast, a row-level security policy or a wrapper function runs one without the statement naming it, so the check passes. A wrapper declared `IMMUTABLE` is evaluated by the planner: its value appears in a plain `explain_query` plan, and in an error of the index tools on a table the role reads. A function given to `--allow-function` passes too. The startup audit lists the `SECURITY DEFINER` functions the role can execute.
-- **Literals stored in the schema.** The schema tools show column defaults, `CHECK` constraints (validated or not), view definitions, comments and partial-index predicates, which every role reads in the catalog.
+- **`SECURITY DEFINER` functions reached without being named.** A view, an operator, a cast, a row-level security policy or a wrapper function runs one without the statement naming it, so the check passes. A wrapper declared `IMMUTABLE` is evaluated by the planner: its value appears in a plain `explain_query` plan, and in an error of the index tools on a table the role reads. A function given to `--allow-function` passes too. A domain `CHECK` constraint and a parameter default run one the same way, outside the proof. The startup audit lists the `SECURITY DEFINER` functions the role can execute; PostgreSQL grants `EXECUTE` on them to `PUBLIC` until `REVOKE EXECUTE ON FUNCTION … FROM PUBLIC`.
+- **Literals stored in the schema.** The schema tools show column defaults, `CHECK` constraints (validated or not), view definitions, comments and partial-index predicates, which every role reads in the catalog. Outside the proof, `execute_sql` reads more of the catalog that can hold literals: function bodies, row-level security policies, trigger `WHEN` conditions, and the settings of roles and databases (`ALTER ROLE … SET`). This list is not exhaustive.
 - **Rights beyond the script.** A table or view granted to `PUBLIC`, a membership in a role that reads a table, `pg_read_all_data`: PostgreSQL lets the role read, the startup audit warns, and `--require-observer` refuses to start.
 - **Tables opened on purpose.** Every row of a table opened with `--table`, error messages included (`invalid input syntax for type integer: "<value>"`).
 
