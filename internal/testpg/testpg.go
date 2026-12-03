@@ -121,3 +121,45 @@ func TempDB(t testing.TB) string {
 	})
 	return name
 }
+
+// Secret is the value of the table that SecurityDefiner creates and pgdba_ro cannot read.
+const Secret = "secdef-secret-value"
+
+// SecurityDefiner creates, in the fixture database, a schema secdef_it that pgdba_ro can use, a table
+// secdef_it.secret it cannot read holding Secret, and SECURITY DEFINER functions owned by postgres that return
+// it: peek_stable(), peek_immutable(), peek_volatile() and peek_field(text), the last one callable as a field,
+// ('x'::text).peek_field, when secdef_it is on the search path. Every new function is executable by PUBLIC. The
+// schema is dropped when the test ends.
+func SecurityDefiner(t testing.TB) {
+	t.Helper()
+	exec := func(stmts ...string) {
+		t.Helper()
+		ctx := context.Background()
+		c, err := pgx.Connect(ctx, Admin(t))
+		if err != nil {
+			t.Fatalf("connect as postgres: %v", err)
+			return
+		}
+		defer func() { _ = c.Close(ctx) }()
+		for _, s := range stmts {
+			if _, err := c.Exec(ctx, s); err != nil {
+				t.Fatalf("%s: %v", s, err)
+				return
+			}
+		}
+	}
+	exec(
+		"DROP SCHEMA IF EXISTS secdef_it CASCADE",
+		"CREATE SCHEMA secdef_it",
+		"GRANT USAGE ON SCHEMA secdef_it TO pgdba_ro",
+		"CREATE TABLE secdef_it.secret (v text)",
+		"INSERT INTO secdef_it.secret VALUES ('"+Secret+"')",
+		"CREATE FUNCTION secdef_it.peek_stable() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
+		"CREATE FUNCTION secdef_it.peek_immutable() RETURNS text LANGUAGE sql IMMUTABLE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
+		"CREATE FUNCTION secdef_it.peek_volatile() RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
+		"CREATE FUNCTION secdef_it.peek_field(text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
+		"CREATE FUNCTION secdef_it.peek_step(text, int) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT v FROM secdef_it.secret'",
+		"CREATE AGGREGATE secdef_it.peek_agg(int) (SFUNC = secdef_it.peek_step, STYPE = text)",
+	)
+	t.Cleanup(func() { exec("DROP SCHEMA secdef_it CASCADE") })
+}

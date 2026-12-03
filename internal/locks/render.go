@@ -13,7 +13,43 @@ const emptyLine = "-- no lock wait in progress\n"
 
 var columns = []string{"blocked_pid", "waiting", "lock", "blocking_pid", "root_pid", "blocking_state", "tx_age", "blocking_query"}
 
+var sessionColumns = []string{"pid", "user", "application", "state", "tx_age", "query_age", "wait_event", "query"}
+
+// sessionReserve is the room the lock part leaves to the open transactions: their notes, header and footer.
+const sessionReserve = 400
+
+// renderSnapshot writes the lock waits, then the open transactions, within --max-bytes together.
 func renderSnapshot(s snapshot, cfg *config.Config) (string, error) {
+	locks, err := renderLocks(s, cfg, cfg.MaxBytes-sessionReserve)
+	if err != nil {
+		// shortcut: near the 1024-byte minimum, a lock storm's chain note leaves no room for the open
+		// transactions, so they are left out; upgrade by naming fewer chains when the budget is that small.
+		return renderLocks(s, cfg, cfg.MaxBytes)
+	}
+	sessions, err := renderSessions(s, cfg, cfg.MaxBytes-len(locks))
+	if err != nil {
+		return "", err
+	}
+	return locks + sessions, nil
+}
+
+// renderSessions writes the open transactions of the database, oldest first.
+func renderSessions(s snapshot, cfg *config.Config, maxBytes int) (string, error) {
+	rows := make([][]format.Cell, len(s.sessions))
+	for i, x := range s.sessions {
+		rows[i] = []format.Cell{cell(strconv.Itoa(int(x.pid))), opt(x.user), opt(x.application), opt(x.state),
+			opt(x.txAge), opt(x.queryAge), opt(x.wait), opt(x.query)}
+	}
+	prefix := "-- open transactions, oldest first"
+	if s.hiddenSessions > 0 {
+		prefix += "\n-- " + plural(s.hiddenSessions, "session") + " of other roles not listed: grant pg_read_all_stats to " +
+			line(s.role) + " to read their transactions"
+	}
+	t := format.Table{Columns: sessionColumns, Rows: rows, Limit: cfg.MaxRows, Prefix: prefix, ByteLimit: cfg.MaxBytes}
+	return format.Render(t, maxBytes, cfg.MaxCell, s.elapsed)
+}
+
+func renderLocks(s snapshot, cfg *config.Config, maxBytes int) (string, error) {
 	if len(s.rows) == 0 {
 		return emptyLine, nil
 	}
@@ -33,12 +69,13 @@ func renderSnapshot(s snapshot, cfg *config.Config) (string, error) {
 			" to read waits, states and query texts"
 	}
 	t := format.Table{
-		Columns: columns,
-		Rows:    rows,
-		Limit:   cfg.MaxRows,
-		Prefix:  prefix,
+		Columns:   columns,
+		Rows:      rows,
+		Limit:     cfg.MaxRows,
+		Prefix:    prefix,
+		ByteLimit: cfg.MaxBytes,
 	}
-	return format.Render(t, cfg.MaxBytes, cfg.MaxCell, s.elapsed)
+	return format.Render(t, maxBytes, cfg.MaxCell, s.elapsed)
 }
 
 // namedChains caps how many chains the note names. format.Render refuses the whole result when the prefix
