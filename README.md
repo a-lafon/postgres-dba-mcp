@@ -15,6 +15,8 @@ Let Claude Code, Codex or any MCP client explore a PostgreSQL database, run SQL,
 
 A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows. It keeps the nine tools and parameters of [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0 and adds a tenth, `analyze_locks`; coming from crystaldba, switching is one line of client configuration, and [MIGRATION.md](MIGRATION.md) lists what changes.
 
+> On GitHub, this page follows the `main` branch, which can be ahead of the latest release. Each release keeps its own README on its tag: [releases](https://github.com/a-lafon/postgres-dba-mcp/releases).
+
 ## Four risks, and what holds each
 
 An AI agent connected to a production database brings four risks. For each, the table says what PostgreSQL holds and what the server holds.
