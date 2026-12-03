@@ -43,7 +43,7 @@ func TestLegitCorpusPassesTheGate(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = tx.Rollback(ctx) }()
-			if err := Gate(ctx, tx, st.Unresolved); err != nil {
+			if err := Gate(ctx, tx, st.Unresolved, true); err != nil {
 				t.Errorf("refused by the volatility gate: %v\n%s", err, c.SQL)
 			}
 		})

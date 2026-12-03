@@ -212,6 +212,14 @@ func TestSkippedQueries(t *testing.T) {
 	}
 }
 
+func TestActivityViewSkipped(t *testing.T) {
+	text := queryTool(t, "SELECT * FROM events e JOIN pg_stat_activity a ON a.pid = e.id WHERE e.account_id = 1")
+	want := "Skipped: Q1 (restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits"
+	if !strings.Contains(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+}
+
 func TestCatalogQueryDroppedSilently(t *testing.T) {
 	text := queryTool(t, "SELECT * FROM pg_class WHERE relname = 'x'", eventsQuery)
 	if strings.Contains(text, "Skipped") || !strings.Contains(text, eventsIndex) {
@@ -457,6 +465,21 @@ func TestWorkloadTool(t *testing.T) {
 	}
 }
 
+// pg_stat_statements keeps the comment of a statement: the workload query line does not.
+func TestWorkloadQueryTextErased(t *testing.T) {
+	lowerThresholds(t)
+	resetStatements(t)
+	repeat(t, testpg.RO(t), 60, "/* user=workload-secret */ "+eventsQuery)
+	text, isErr := call(t, testpg.RO(t), "analyze_workload_indexes", map[string]any{})
+	if isErr {
+		t.Fatal(text)
+	}
+	if strings.Contains(text, "workload-secret") ||
+		!strings.Contains(text, "): SELECT * FROM events WHERE account_id = $1 ORDER BY created_at DESC LIMIT $2") {
+		t.Errorf("the workload query line keeps the comment or lost the query:\n%s", text)
+	}
+}
+
 func TestWorkloadEmpty(t *testing.T) {
 	resetStatements(t)
 	text, isErr := call(t, testpg.RO(t), "analyze_workload_indexes", map[string]any{})
@@ -604,5 +627,16 @@ func TestUnservedQueryNamed(t *testing.T) {
 	re := regexp.MustCompile(`(?m)^Not recommended, small workload share: CREATE INDEX ON public\.tiny \(k\); Q2 -\d+\.\d%, workload -0\.\d%, [\d.]+ [kM]?B$`)
 	if !re.MatchString(text) || strings.Contains(text, "\n2,") {
 		t.Errorf("got:\n%s", text)
+	}
+}
+
+// The index tools only plan, but planning folds a STABLE or IMMUTABLE call with constant arguments: a SECURITY
+// DEFINER function is skipped before any EXPLAIN, so no error message can carry what it returns.
+func TestSecurityDefinerSkipped(t *testing.T) {
+	testpg.SecurityDefiner(t)
+	text := queryTool(t, "SELECT * FROM events WHERE account_id = secdef_it.peek_stable()::int", eventsQuery)
+	want := "Skipped: Q1 (restricted mode: secdef_it.peek_stable() is SECURITY DEFINER"
+	if strings.Contains(text, testpg.Secret) || !strings.Contains(text, want) || !strings.Contains(text, eventsIndex) {
+		t.Errorf("want %q and Q2 analyzed, without the secret, in:\n%s", want, text)
 	}
 }

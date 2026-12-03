@@ -205,6 +205,8 @@ func TestRefusals(t *testing.T) {
 		{"delete restricted", config.Restricted, map[string]any{"sql": "DELETE FROM orders"}, "ERROR: restricted mode:"},
 		{"denied function", config.Restricted, map[string]any{"sql": "SELECT * FROM pg_read_file('/etc/passwd')"},
 			"ERROR: restricted mode: function pg_read_file() is not allowed"},
+		{"activity view", config.Restricted, map[string]any{"sql": "SELECT query FROM pg_stat_activity"},
+			"ERROR: restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits"},
 		{"nested explain", config.Restricted, map[string]any{"sql": "EXPLAIN SELECT 1"},
 			"ERROR: pass the query without EXPLAIN; use the analyze and verbose parameters instead"},
 		{"unknown column", config.Restricted, map[string]any{"sql": "SELECT nme FROM events"},
@@ -287,5 +289,20 @@ func TestToolList(t *testing.T) {
 	}
 	if tool.Name != "explain_query" || tool.OutputSchema != nil || len(schema["required"].([]any)) != 1 {
 		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+// The planner folds a STABLE call with constant arguments to estimate a selectivity, and an error on the folded
+// value would carry it back: a plain explain refuses a SECURITY DEFINER function before planning.
+func TestSecurityDefinerRefused(t *testing.T) {
+	testpg.SecurityDefiner(t)
+	for _, sql := range []string{
+		"SELECT * FROM events WHERE account_id = secdef_it.peek_stable()::int",
+		"SELECT * FROM events WHERE account_id = secdef_it.peek_immutable()::int",
+	} {
+		text, isErr := call(t, config.Restricted, map[string]any{"sql": sql, "verbose": true})
+		if !isErr || strings.Contains(text, testpg.Secret) || !strings.Contains(text, "is SECURITY DEFINER") {
+			t.Errorf("%s: isError=%v\n%s", sql, isErr, text)
+		}
 	}
 }

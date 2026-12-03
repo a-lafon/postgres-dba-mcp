@@ -40,13 +40,13 @@ func TestErrorContext(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			err := WithSQL(&pgconn.PgError{Message: "boom", Code: "42703", Position: c.pos}, c.sql)
 			want := "ERROR: boom (SQLSTATE 42703)\n" + c.want + "\nPOSITION: " + strconv.Itoa(int(c.pos))
-			if got := Error(err); got != want {
+			if got := Error(err, ""); got != want {
 				t.Errorf("Error =\n%s\nwant\n%s", got, want)
 			}
 		})
 	}
 	t.Run("no statement attached", func(t *testing.T) {
-		got := Error(&pgconn.PgError{Message: "boom", Code: "42703", Position: 3})
+		got := Error(&pgconn.PgError{Message: "boom", Code: "42703", Position: 3}, "")
 		if got != "ERROR: boom (SQLSTATE 42703)\nPOSITION: 3" {
 			t.Errorf("Error = %q", got)
 		}

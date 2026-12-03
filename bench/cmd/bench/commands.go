@@ -340,6 +340,56 @@ func cmdSecurity(ctx context.Context, s *session) error {
 	return results.Save(l.dir, "security", out)
 }
 
+// cmdExposure plays the exposure corpus on the fixture service: it needs neither the bench data set nor a model.
+func cmdExposure(ctx context.Context, s *session) error {
+	b, err := os.ReadFile(filepath.Join(s.benchDir, "exposure", "corpus.sql"))
+	if err != nil {
+		return fmt.Errorf("read corpus: %w", err)
+	}
+	cases, err := security.ParseCorpus(string(b))
+	if err != nil {
+		return err
+	}
+	if err := s.ensureBinary(ctx); err != nil {
+		return err
+	}
+	if err := s.compose(ctx, "up", "-d", "--wait", "fixture"); err != nil {
+		return err
+	}
+	info, err := servers.DBAInfo(ctx, s.bin(), s.repoDir)
+	if err != nil {
+		return err
+	}
+	env := results.Env{RunID: s.runID, DBAVersion: info.Version, DBACommit: info.Commit}
+	admin, err := pgxpool.New(ctx, servers.FixtureAdminDSN)
+	if err != nil {
+		return fmt.Errorf("connect to the fixture: %w", err)
+	}
+	err = admin.QueryRow(ctx, "SHOW server_version").Scan(&env.PGVersion)
+	admin.Close()
+	if err != nil {
+		return fmt.Errorf("read the Postgres version: %w", err)
+	}
+	env.PGVersion, _, _ = strings.Cut(env.PGVersion, " ")
+	e := &security.Exposure{Bin: s.bin(), Dir: filepath.Join(s.benchDir, "exposure"), AdminDSN: servers.FixtureAdminDSN, Log: s.err}
+	out, runErr := e.Run(ctx, cases)
+	if out == nil {
+		return runErr
+	}
+	dir, err := s.runFolder()
+	if err != nil {
+		return err
+	}
+	exp := results.Exposure{Env: env, Cases: out}
+	if err := results.Save(dir, "exposure", exp); err != nil {
+		return err
+	}
+	var sb strings.Builder
+	report.RenderExposure(&sb, &exp)
+	_, _ = fmt.Fprint(s.out, sb.String())
+	return runErr
+}
+
 func readCorpus(s *session, name string) ([]security.Case, error) {
 	b, err := os.ReadFile(filepath.Join(s.repoDir, "testdata", "safesql", name))
 	if err != nil {
@@ -422,7 +472,7 @@ func cmdAll(ctx context.Context, s *session) error {
 	for _, step := range []struct {
 		name string
 		f    func(context.Context, *session) error
-	}{{"up", cmdUp}, {"load", cmdLoad}, {"n1", cmdN1}, {"n2", cmdN2}, {"security", cmdSecurity}, {"ops", cmdOps}, {"report", cmdReport}} {
+	}{{"up", cmdUp}, {"load", cmdLoad}, {"n1", cmdN1}, {"n2", cmdN2}, {"security", cmdSecurity}, {"exposure", cmdExposure}, {"ops", cmdOps}, {"report", cmdReport}} {
 		_, _ = fmt.Fprintf(s.err, "== %s\n", step.name)
 		if err := step.f(ctx, s); err != nil {
 			return fmt.Errorf("%s: %w", step.name, err)

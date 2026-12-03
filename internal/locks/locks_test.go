@@ -261,7 +261,14 @@ func specSnapshot() snapshot {
 			blockingState: ptr("idle in transaction"), txAge: ptr("00:05:03"), blockingQuery: &q, txSeconds: ptr(303.0)},
 	}
 	resolveRoots(rows)
-	return snapshot{rows: rows, chains: buildChains(rows), hasStats: true, role: "pgdba_ro", elapsed: 12 * time.Millisecond}
+	lock := "Lock: transactionid"
+	sessions := []session{
+		{pid: 4790, user: ptr("app"), application: ptr("api"), state: ptr("idle in transaction"), txAge: ptr("00:05:03"),
+			queryAge: ptr("00:05:02"), wait: ptr("Client: ClientRead"), query: &q},
+		{pid: 4821, user: ptr("app"), application: ptr("api"), state: ptr("active"), txAge: ptr("00:02:14"),
+			queryAge: ptr("00:02:14"), wait: &lock, query: &q},
+	}
+	return snapshot{rows: rows, chains: buildChains(rows), sessions: sessions, hasStats: true, role: "pgdba_ro", elapsed: 12 * time.Millisecond}
 }
 
 func TestRenderSpecScenario(t *testing.T) {
@@ -273,6 +280,11 @@ func TestRenderSpecScenario(t *testing.T) {
 		"blocked_pid,waiting,lock,blocking_pid,root_pid,blocking_state,tx_age,blocking_query\n" +
 		"4821,00:02:14,transactionid ShareLock,4790,4790,idle in transaction,00:05:03,UPDATE orders SET status = $1 WHERE id = $2\n" +
 		"4835,00:01:58,relation AccessExclusiveLock on public.orders,4790,4790,idle in transaction,00:05:03,UPDATE orders SET status = $1 WHERE id = $2\n" +
+		"-- 2 rows, 12 ms\n" +
+		"-- open transactions, oldest first\n" +
+		"pid,user,application,state,tx_age,query_age,wait_event,query\n" +
+		"4790,app,api,idle in transaction,00:05:03,00:05:02,Client: ClientRead,UPDATE orders SET status = $1 WHERE id = $2\n" +
+		"4821,app,api,active,00:02:14,00:02:14,Lock: transactionid,UPDATE orders SET status = $1 WHERE id = $2\n" +
 		"-- 2 rows, 12 ms\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -284,7 +296,9 @@ func TestRenderEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "-- no lock wait in progress\n" {
+	want := "-- no lock wait in progress\n-- open transactions, oldest first\n" +
+		"pid,user,application,state,tx_age,query_age,wait_event,query\n-- 0 rows, 0.0 ms\n"
+	if got != want {
 		t.Errorf("got %q", got)
 	}
 }
@@ -296,6 +310,7 @@ func TestRenderDegraded(t *testing.T) {
 		s.rows[i].waiting, s.rows[i].blockingState, s.rows[i].txAge, s.rows[i].blockingQuery, s.rows[i].txSeconds = nil, nil, nil, nil, nil
 	}
 	s.chains = buildChains(s.rows)
+	s.sessions, s.hiddenSessions = nil, 3
 	got, err := renderSnapshot(s, cfg(t))
 	if err != nil {
 		t.Fatal(err)
@@ -305,7 +320,11 @@ func TestRenderDegraded(t *testing.T) {
 		"blocked_pid,waiting,lock,blocking_pid,root_pid,blocking_state,tx_age,blocking_query\n" +
 		`4821,\N,transactionid ShareLock,4790,4790,\N,\N,\N` + "\n" +
 		`4835,\N,relation AccessExclusiveLock on public.orders,4790,4790,\N,\N,\N` + "\n" +
-		"-- 2 rows, 12 ms\n"
+		"-- 2 rows, 12 ms\n" +
+		"-- open transactions, oldest first\n" +
+		"-- 3 sessions of other roles not listed: grant pg_read_all_stats to pgdba_ro to read their transactions\n" +
+		"pid,user,application,state,tx_age,query_age,wait_event,query\n" +
+		"-- 0 rows, 12 ms\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -352,7 +371,8 @@ func TestRenderRespectsMaxBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) > 1024 || !strings.Contains(got, "truncated (1024-byte limit)") {
+	// The lock part leaves room to the open transactions, and its footer names the limit the user set.
+	if len(got) > 1024 || !strings.Contains(got, "truncated (1024-byte limit)") || !strings.Contains(got, "\n4790,app,api,") {
 		t.Errorf("%d bytes:\n%s", len(got), got)
 	}
 }

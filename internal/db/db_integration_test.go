@@ -198,6 +198,30 @@ func TestSessionSettings(t *testing.T) {
 		}
 	})
 
+	// DISCARD ALL resets application_name to the value the server connection started with, and PgBouncer then
+	// keeps that value for the client: without the per-transaction setting, the reused connection lost its name.
+	t.Run("application_name survives a release behind PgBouncer", func(t *testing.T) {
+		d := open(t, testpg.Bouncer(t))
+		scalar[int](t, d, "SELECT 1")
+		for deadline := time.Now().Add(5 * time.Second); d.pool.Stat().IdleConns() != d.pool.Stat().TotalConns(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the connections did not come back to the pool")
+			}
+		}
+		opened := d.pool.Stat().NewConnsCount()
+		for _, sql := range []string{
+			"SELECT current_setting('application_name')",
+			"SELECT application_name FROM pg_stat_activity WHERE pid = pg_backend_pid()",
+		} {
+			if got := scalar[string](t, d, sql); got != applicationName {
+				t.Errorf("%s = %q on the reused connection, want %q", sql, got, applicationName)
+			}
+		}
+		if n := d.pool.Stat().NewConnsCount(); n != opened {
+			t.Errorf("%d connections opened, want %d: the reads ran on a new connection, not a reused one", n, opened)
+		}
+	})
+
 	t.Run("behind PgBouncer in transaction mode", func(t *testing.T) {
 		d := open(t, testpg.Bouncer(t), "--statement-timeout=1s")
 		err := d.ReadOnly(ctx, func(ctx context.Context, tx pgx.Tx) error {
@@ -332,7 +356,7 @@ func TestRunners(t *testing.T) {
 // connection, so as many concurrent calls as the pool allows are used to reach every connection.
 func samePid(t *testing.T, d *DB, first int32, check func(ctx context.Context, tx pgx.Tx)) {
 	t.Helper()
-	const conc = maxConns
+	const conc = MaxConns
 	for round := 0; round < 5; round++ {
 		var started sync.WaitGroup
 		started.Add(conc)

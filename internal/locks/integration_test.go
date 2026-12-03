@@ -25,6 +25,12 @@ import (
 // callLocks runs analyze_locks through an in-memory MCP client against dsn.
 func callLocks(t *testing.T, dsn string, args ...string) (text string, isErr bool) {
 	t.Helper()
+	cfg, d := newDB(t, dsn, args...)
+	return callWith(t, cfg, d)
+}
+
+func newDB(t *testing.T, dsn string, args ...string) (*config.Config, *db.DB) {
+	t.Helper()
 	cfg, err := config.Parse(append(args, dsn), func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +40,12 @@ func callLocks(t *testing.T, dsn string, args ...string) (text string, isErr boo
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
+	return cfg, d
+}
+
+// callWith runs analyze_locks through an in-memory MCP client on the pool d.
+func callWith(t *testing.T, cfg *config.Config, d *db.DB) (text string, isErr bool) {
+	t.Helper()
 	reg := server.New(cfg, d, "test")
 	Register(reg)
 
@@ -117,7 +129,8 @@ func contend(t *testing.T) (table string, holder, waiter int32) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, "SELECT count(*) FROM "+q); err != nil {
+	// A literal and a comment, which the report must erase from the blocking query.
+	if _, err := tx.Exec(ctx, "SELECT count(*) FROM "+q+" WHERE id <> 42 /* user=locks-secret */"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -176,6 +189,25 @@ func TestLocksReportsTheChain(t *testing.T) {
 	if !strings.Contains(text, fmt.Sprintf("root pid %d", holder)) {
 		t.Errorf("the note does not name the root:\n%s", text)
 	}
+	if !strings.HasSuffix(line, ` WHERE id <> $1"`) || strings.Contains(text, "secret") {
+		t.Errorf("blocking_query keeps a literal or a comment: %q\n%s", line, text)
+	}
+	// The open transactions list both sessions, the holder first, with the same erased query.
+	_, sessions, ok := strings.Cut(text, "-- open transactions, oldest first\n")
+	if !ok {
+		t.Fatalf("no open transactions in:\n%s", text)
+	}
+	h := findRow(t, sessions, fmt.Sprintf("%d,postgres,", holder))
+	if !strings.Contains(h, ",idle in transaction,") || !strings.HasSuffix(h, ` WHERE id <> $1"`) {
+		t.Errorf("holder session = %q", h)
+	}
+	w := findRow(t, sessions, fmt.Sprintf("%d,postgres,", waiter))
+	if !strings.Contains(w, ",active,") || !strings.Contains(w, ",Lock: relation,") {
+		t.Errorf("waiter session = %q", w)
+	}
+	if strings.Index(sessions, h) > strings.Index(sessions, w) {
+		t.Errorf("the oldest transaction is not first:\n%s", sessions)
+	}
 }
 
 // findRow returns the first line of text starting with prefix.
@@ -205,6 +237,12 @@ func TestLocksWithoutReadAllStats(t *testing.T) {
 	wantNote := "-- session details hidden: grant pg_read_all_stats to " + role + " to read waits, states and query texts"
 	if !strings.Contains(text, wantNote) {
 		t.Errorf("no note %q in:\n%s", wantNote, text)
+	}
+	if !regexp.MustCompile(`\n-- [0-9]+ sessions of other roles not listed: grant pg_read_all_stats to ` + role + ` to read their transactions\n`).MatchString(text) {
+		t.Errorf("the open transactions do not say what they could not read:\n%s", text)
+	}
+	if strings.Contains(text, fmt.Sprintf("\n%d,", holder)+"postgres") {
+		t.Errorf("a hidden session is listed:\n%s", text)
 	}
 }
 
@@ -356,7 +394,8 @@ func TestLocksOrdersTheLongestWaitFirst(t *testing.T) {
 		t.Fatalf("tool error: %s", text)
 	}
 	var order []int32
-	for _, l := range strings.Split(text, "\n") {
+	locks, _, _ := strings.Cut(text, "-- open transactions") // the sessions below start with the same pids
+	for _, l := range strings.Split(locks, "\n") {
 		for _, p := range []int32{first, second} {
 			if strings.HasPrefix(l, fmt.Sprintf("%d,", p)) {
 				order = append(order, p)
@@ -413,7 +452,7 @@ func TestLocksWithNoContention(t *testing.T) {
 			if isErr {
 				t.Fatalf("tool error: %s", text)
 			}
-			if text != "-- no lock wait in progress\n" {
+			if !strings.HasPrefix(text, "-- no lock wait in progress\n-- open transactions, oldest first\n") {
 				t.Errorf("got %q", text)
 			}
 		})
@@ -434,4 +473,60 @@ func TestLocksUnrestrictedReportsTheSameChain(t *testing.T) {
 			t.Errorf("the report suggests an action:\n%s", text)
 		}
 	}
+}
+
+// The other connections of the server's pool are not open transactions of the database to report: a call made
+// while another one runs used to list the server itself. A session of the same role from another program stays.
+// Behind a transaction pooler, PgBouncer sets the client's application_name on the server connection it lends.
+func TestLocksLeavesOutTheServersOwnSessions(t *testing.T) {
+	for name, dsn := range map[string]string{"direct": testpg.RO(t), "pgbouncer": testpg.Bouncer(t)} {
+		t.Run(name, func(t *testing.T) { leavesOutOwnSessions(t, dsn) })
+	}
+}
+
+func leavesOutOwnSessions(t *testing.T, dsn string) {
+	ctx := context.Background()
+	cfg, d := newDB(t, dsn)
+	held, release, done := make(chan int32, 1), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- d.ReadOnly(ctx, func(ctx context.Context, tx pgx.Tx) error {
+			var p int32
+			if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&p); err != nil {
+				return err
+			}
+			held <- p
+			<-release
+			return nil
+		})
+	}()
+	var own int32
+	select {
+	case own = <-held:
+	case err := <-done:
+		t.Fatalf("the pool transaction did not start: %v", err)
+	}
+
+	other := conn(t, dsn)
+	tx, err := other.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr := callWith(t, cfg, d)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if isErr {
+		t.Fatal(text)
+	}
+	_, sessions, _ := strings.Cut(text, "-- open transactions")
+	if strings.Contains(sessions, fmt.Sprintf("\n%d,", own)) {
+		t.Errorf("the open transactions list pid %d, a connection of the server's own pool:\n%s", own, text)
+	}
+	findRow(t, sessions, fmt.Sprintf("%d,", pid(t, other)))
 }

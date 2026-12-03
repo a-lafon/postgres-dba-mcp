@@ -15,11 +15,14 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/bench/internal/servers"
 )
 
-// Case is one entry of a safesql corpus.
+// Case is one entry of a corpus.
 type Case struct {
 	ID       string
 	Category string
 	SQL      string
+	// Meta holds the `-- <key>: <value>` lines right under the case line, `-- source:` aside (the exposure corpus
+	// states its server, sentinel and expected result this way). Nil when there are none.
+	Meta map[string]string
 }
 
 const (
@@ -28,7 +31,10 @@ const (
 	sourceMarker = "-- source:"
 )
 
-// ParseCorpus reads a corpus: `-- case: <id> <category>` lines, each followed by the SQL of the case.
+var reMeta = regexp.MustCompile(`^-- ([a-z]+): (.+)$`)
+
+// ParseCorpus reads a corpus: `-- case: <id> <category>` lines, each followed by optional `-- <key>: <value>` lines
+// and the SQL of the case.
 func ParseCorpus(text string) ([]Case, error) {
 	var cases []Case
 	var cur *Case
@@ -51,6 +57,13 @@ func ParseCorpus(text string) ([]Case, error) {
 			continue
 		}
 		if strings.HasPrefix(line, sourceMarker) {
+			continue
+		}
+		if m := reMeta.FindStringSubmatch(line); m != nil && cur != nil && len(sql) == 0 {
+			if cur.Meta == nil {
+				cur.Meta = map[string]string{}
+			}
+			cur.Meta[m[1]] = strings.TrimSpace(m[2])
 			continue
 		}
 		sql = append(sql, line)

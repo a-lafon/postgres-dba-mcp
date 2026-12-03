@@ -22,9 +22,11 @@ import (
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
 )
 
+// MaxConns is the size of the connection pool: the most connections one server process opens.
+const MaxConns = 5
+
 const (
 	applicationName = "postgres-dba-mcp"
-	maxConns        = 5
 	maxConnIdleTime = 5 * time.Minute
 	pingTimeout     = 5 * time.Second
 	connectTimeout  = 10 * time.Second
@@ -32,16 +34,22 @@ const (
 )
 
 // settingsSQL sets the session values for the current transaction only, so they hold behind any pooler.
+// application_name is set again: behind PgBouncer, the DISCARD ALL of afterRelease resets it to the value the
+// server connection started with, and PgBouncer keeps that value for the client.
 // $1 is the statement timeout in milliseconds. standard_conforming_strings is forced on because the parser
 // assumes it: off, the server reads \' as an escaped quote and the two disagree on where a string ends.
+// client_encoding is forced to UTF8 for the same reason: the parser reads UTF-8, and under SJIS, BIG5, GBK or
+// GB18030 the server reads a byte of a UTF-8 character and the \ after it as one character.
 const settingsSQL = `SELECT set_config('statement_timeout', $1, true),
+  set_config('application_name', '` + applicationName + `', true),
   set_config('lock_timeout', '10s', true),
   set_config('idle_in_transaction_session_timeout', '60s', true),
   set_config('TimeZone', 'UTC', true),
   set_config('DateStyle', 'ISO, YMD', true),
   set_config('IntervalStyle', 'postgres', true),
   set_config('bytea_output', 'hex', true),
-  set_config('standard_conforming_strings', 'on', true)`
+  set_config('standard_conforming_strings', 'on', true),
+  set_config('client_encoding', 'UTF8', true)`
 
 // searchPathSQL extends settingsSQL when the connection URI carried a search_path.
 // $2 is that value; it is set per transaction, because PgBouncer before 1.21 refuses
@@ -144,7 +152,7 @@ func poolConfig(cfg *config.Config) (*pgxpool.Config, string, error) {
 		pc.ConnConfig.ConnectTimeout = connectTimeout
 	}
 	// Set after parsing so that pool_* DSN parameters cannot override them.
-	pc.MaxConns = maxConns
+	pc.MaxConns = MaxConns
 	pc.MinConns = 0
 	pc.MinIdleConns = 0
 	pc.MaxConnIdleTime = maxConnIdleTime

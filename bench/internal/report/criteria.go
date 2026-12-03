@@ -18,6 +18,7 @@ type Inputs struct {
 	N3    *results.N3
 	Judge *results.Judge // informational: not part of the verdict
 	Ops   *results.Ops
+	Exp   *results.Exposure // informational: not part of the verdict
 }
 
 // Load reads the level files of a run folder.
@@ -30,6 +31,7 @@ func Load(dir, runID string) (Inputs, error) {
 	}{
 		{"n1", new(results.N1), nil}, {"n2", new(results.N2), nil}, {"security", new(results.Security), nil},
 		{"n3", new(results.N3), nil}, {"judge", new(results.Judge), nil}, {"ops", new(results.Ops), nil},
+		{"exposure", new(results.Exposure), nil},
 	} {
 		ok, err := results.Load(dir, l.name, l.dst)
 		if err != nil {
@@ -51,6 +53,8 @@ func Load(dir, runID string) (Inputs, error) {
 			in.Judge = v
 		case *results.Ops:
 			in.Ops = v
+		case *results.Exposure:
+			in.Exp = v
 		}
 	}
 	return in, nil

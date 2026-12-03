@@ -42,7 +42,7 @@ CI runs the same commands; `go.mod` pins the Go toolchain, so a stdlib fix means
 
 ```sh
 cd bench
-go run ./cmd/bench all                   # the 21 scenarios, the attack corpus, memory and cold start, no model account
+go run ./cmd/bench all                   # the 21 scenarios, the attack corpus, the exposure corpus, memory and cold start, no model account
 go run ./cmd/bench all --tokens=claude   # the same with exact token counts, through the claude CLI, for a few USD
 ```
 
@@ -79,20 +79,21 @@ One line per package under `cmd/` and `internal/`. `cmd/postgres-dba-mcp/docs_te
 
 | Package | Owns |
 |---|---|
-| `cmd/postgres-dba-mcp` | The binary: `main`, version, the `setup` dispatch, the transport choice, and `tools.go`, the list of tool packages to register. |
+| `cmd/postgres-dba-mcp` | The binary: `main`, version, the `setup` and `role` dispatch, the `--require-observer` check, the transport choice, and `tools.go`, the list of tool packages to register. |
 | `internal/config` | The command line and environment turned into a validated `Config`. |
-| `internal/db` | The only holder of a database connection: a lazy bounded pool, the read-only and read-write transaction runners, session settings, connection cleanup and the role audit. |
-| `internal/explain` | The `explain_query` tool: plan summary, verbose plan, hypothetical indexes, always in a rolled-back read-only transaction; `analyze` goes through the volatility gate. |
+| `internal/db` | The only holder of a database connection: a lazy bounded pool, the read-only and read-write transaction runners, session settings, connection cleanup and the role audit, with the count of tables the role reads. |
+| `internal/explain` | The `explain_query` tool: plan summary, verbose plan, hypothetical indexes, always in a rolled-back read-only transaction, through the function gate in restricted mode. |
 | `internal/format` | Compact bounded text output: CSV tables with a footer, unit helpers (size, count, duration, percent) and error text. |
 | `internal/health` | The `analyze_db_health` tool: seven independent checks plus dead rows, reported as problems only. |
 | `internal/httpx` | The HTTP transports (streamable HTTP and SSE) behind the Host and Origin guard. |
 | `internal/hypo` | Hypothetical indexes through hypopg, EXPLAIN with generic plans, plan parsing and index size estimates, shared by `explain` and `indexadv`. |
-| `internal/indexadv` | The `analyze_query_indexes` and `analyze_workload_indexes` tools: workload intake, candidate indexes, greedy search on hypothetical-index costs, rendering. |
+| `internal/indexadv` | The `analyze_query_indexes` and `analyze_workload_indexes` tools: workload intake through the check and the function gate, candidate indexes, greedy search on hypothetical-index costs, rendering. |
 | `internal/locks` | The `analyze_locks` tool: one snapshot of the lock waits in progress, with the root of each blocking chain resolved in Go. |
-| `internal/query` | The `execute_sql` tool: one statement per call, checked in restricted mode and passed through the volatility gate, read through a server-side cursor. |
+| `internal/query` | The `execute_sql` tool: one statement per call, checked in restricted mode and passed through the function gate, read through a server-side cursor. |
 | `internal/safesql` | The SQL check behind restricted mode: parse, statement kinds, function denylist and policy, classification. It needs no database, except `Gate`, which resolves the undecided function calls against `pg_proc`. |
 | `internal/schema` | The schema tools `list_schemas`, `list_objects` and `get_object_details`. |
 | `internal/setup` | The `setup` subcommand: checks the URI and the role, stores the password in the pgpass file, registers the server with Claude Code, Codex, Copilot CLI and Gemini CLI through their own CLI (or prints the entry with `--print`), and copies the skills of `skills/`. |
+| `internal/role` | The `role` subcommand: prints the SQL script of the server's role, observer or with whole tables opened. It never connects. |
 | `internal/server` | The MCP plumbing shared by every tool: the registry, argument decoding, error conversion, annotations and the per-call log line. |
 | `internal/stats` | The tools reading server statistics, such as `get_top_queries`. |
 | `internal/testpg` | Connection strings of the Docker fixture and throwaway databases for integration tests. |

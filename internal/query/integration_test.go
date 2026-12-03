@@ -120,6 +120,18 @@ func TestRestrictedExecution(t *testing.T) {
 			t.Errorf("got %v %q", isErr, text)
 		}
 	})
+	t.Run("activity views refused without the unrestricted hint", func(t *testing.T) {
+		for sql, want := range map[string]string{
+			"SELECT pid, query FROM pg_stat_activity":                             "ERROR: restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, analyze_db_health counts the sessions",
+			"SELECT query FROM pg_stat_statements":                                "ERROR: restricted mode: pg_stat_statements is not allowed, since query texts carry the values of other sessions; get_top_queries shows them with literals and comments erased",
+			"EXPLAIN SELECT * FROM pg_stat_get_activity(NULL)":                    "ERROR: restricted mode: pg_stat_get_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, analyze_db_health counts the sessions",
+			"SELECT pg_stat_get_backend_activity(s) FROM generate_series(1, 3) s": "ERROR: restricted mode: pg_stat_get_backend_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, analyze_db_health counts the sessions",
+		} {
+			if text, isErr := c.exec(t, sql); !isErr || text != want {
+				t.Errorf("%s: got %v %q", sql, isErr, text)
+			}
+		}
+	})
 	t.Run("allowed function by configuration", func(t *testing.T) {
 		c := newClient(t, testpg.RO(t), "--allow-function=pg_terminate_backend")
 		c.ok(t, "SELECT pg_terminate_backend(0)")
@@ -642,6 +654,20 @@ func TestBackslashQuoteHidesNoCall(t *testing.T) {
 	}
 }
 
+// Under a client_encoding such as SJIS, the server reads a byte of a UTF-8 character and the \ after it as one
+// character, so a string ends at a quote the parser, which reads UTF-8, takes for an escaped one.
+func TestClientEncodingHidesNoCall(t *testing.T) {
+	name := testpg.TempDB(t)
+	admin := adminConn(t)
+	if _, err := admin.Exec(context.Background(), "ALTER DATABASE "+pgx.Identifier{name}.Sanitize()+" SET client_encoding = 'SJIS'"); err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, testpg.DSN(testpg.RO(t), name))
+	if text, _ := c.exec(t, `SELECT E'Á\' AS a, pg_advisory_lock(4242) AS b --'`); !strings.HasPrefix(text, "?column?\n") {
+		t.Errorf("the server ran a call the parser read as a string: %q", text)
+	}
+}
+
 func TestLegitCorpusIsNotRefused(t *testing.T) {
 	c := newClient(t, testpg.RO(t))
 	for _, tc := range loadCorpus(t, "legit.sql") {
@@ -651,5 +677,55 @@ func TestLegitCorpusIsNotRefused(t *testing.T) {
 				t.Errorf("refused: %s", text)
 			}
 		})
+	}
+}
+
+// A SECURITY DEFINER function runs with the rights of its owner: restricted mode refuses it whatever its
+// volatility, in an EXPLAIN too, since the planner evaluates STABLE and IMMUTABLE calls with constant arguments.
+func TestSecurityDefinerRefused(t *testing.T) {
+	testpg.SecurityDefiner(t)
+	c := newClient(t, testpg.RO(t))
+	if text, isErr := c.exec(t, "SELECT v FROM secdef_it.secret"); !isErr || !strings.Contains(text, "permission denied") {
+		t.Fatalf("pgdba_ro reads the table, the test proves nothing: %v %q", isErr, text)
+	}
+	for _, tt := range []struct{ sql, fn string }{
+		{"SELECT secdef_it.peek_stable()", "secdef_it.peek_stable"},
+		{"SELECT secdef_it.peek_immutable()", "secdef_it.peek_immutable"},
+		{"SELECT secdef_it.peek_volatile()", "secdef_it.peek_volatile"},
+		{"EXPLAIN SELECT * FROM public.events WHERE account_id = secdef_it.peek_stable()::int", "secdef_it.peek_stable"},
+		{"EXPLAIN VERBOSE SELECT secdef_it.peek_immutable()", "secdef_it.peek_immutable"},
+	} {
+		text, isErr := c.exec(t, tt.sql)
+		want := "ERROR: restricted mode: " + tt.fn + "() is SECURITY DEFINER, so it runs with the rights of its owner, not those of the server's role; " +
+			"pass --allow-function " + tt.fn + " to call it anyway"
+		if !isErr || text != want {
+			t.Errorf("%s:\n got %v %q\nwant %q", tt.sql, isErr, text, want)
+		}
+	}
+	// Written as a field, a name calls the function of that name with the value as its argument.
+	field := newClient(t, testpg.RO(t)+"&search_path=secdef_it,public")
+	for _, tt := range []struct{ sql, want string }{
+		{"SELECT ('x'::text).peek_field", "ERROR: restricted mode: peek_field() is SECURITY DEFINER"},
+		{"SELECT x.peek_field FROM upper('x') AS x", "ERROR: restricted mode: peek_field() is SECURITY DEFINER"},
+		{"SELECT x.ts_stat FROM upper('SELECT to_tsvector(''simple'', secdef_it.peek_stable())') AS x", "ERROR: restricted mode: function ts_stat() is not allowed"},
+	} {
+		if text, isErr := field.exec(t, tt.sql); !isErr || !strings.HasPrefix(text, tt.want) || strings.Contains(text, testpg.Secret) {
+			t.Errorf("%s:\n got %v %q\nwant %q…", tt.sql, isErr, text, tt.want)
+		}
+	}
+	allowed := newClient(t, testpg.RO(t), "--allow-function=secdef_it.peek_stable")
+	if text := allowed.ok(t, "SELECT secdef_it.peek_stable() AS v"); !strings.Contains(text, testpg.Secret) {
+		t.Errorf("--allow-function does not lift the refusal: %q", text)
+	}
+	// An aggregate runs its transition function, which its own catalog row does not describe.
+	const agg = "SELECT secdef_it.peek_agg(x) AS v FROM (VALUES (1)) AS r(x)"
+	want := "ERROR: restricted mode: secdef_it.peek_step() (run by the aggregate secdef_it.peek_agg()) is SECURITY DEFINER, " +
+		"so it runs with the rights of its owner, not those of the server's role; pass --allow-function secdef_it.peek_agg to call it anyway"
+	if text, isErr := c.exec(t, agg); !isErr || text != want {
+		t.Errorf("%s:\n got %v %q\nwant %q", agg, isErr, text, want)
+	}
+	allowedAgg := newClient(t, testpg.RO(t), "--allow-function=secdef_it.peek_agg")
+	if text := allowedAgg.ok(t, agg); !strings.Contains(text, testpg.Secret) {
+		t.Errorf("--allow-function does not lift the refusal of the aggregate: %q", text)
 	}
 }

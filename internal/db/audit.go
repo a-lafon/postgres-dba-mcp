@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,21 +14,70 @@ import (
 
 const auditTimeout = 30 * time.Second
 
-// auditRoleSQL reads the attributes of the current role and its (transitive) memberships of interest.
-const auditRoleSQL = `WITH RECURSIVE m(roleid) AS (
+// auditLabel marks the statements of the role audit, so that pg_stat_statements shows where they come from. It sits
+// inside the statement: PostgreSQL 18 drops a comment that precedes it.
+const auditLabel = "/* role audit of postgres-dba-mcp, once after the first connection */"
+
+// userRelations filters pg_class c joined to pg_namespace n down to the tables, views and foreign tables of the
+// database's own schemas.
+const userRelations = `c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'`
+
+// extensionObject is true when c belongs to an extension.
+const extensionObject = `EXISTS (SELECT 1 FROM pg_depend d
+                    WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`
+
+// auditRoleSQL reads the attributes of the current role, its (transitive) memberships, the user tables PUBLIC may
+// select from (on the table or on a column) and the SECURITY DEFINER functions the role may execute. Lists hold at
+// most 6 names, for 5 shown and an ellipsis.
+const auditRoleSQL = `WITH RECURSIVE ` + auditLabel + ` m(roleid) AS (
   SELECT oid FROM pg_roles WHERE rolname = current_user
   UNION
   SELECT am.roleid FROM pg_auth_members am JOIN m ON am.member = m.roleid
+),
+pub AS (
+  SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ` + userRelations + ` AND NOT ` + extensionObject + `
+    AND (EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 0 AND x.privilege_type = 'SELECT')
+         OR EXISTS (SELECT 1 FROM pg_attribute a, aclexplode(a.attacl) x
+                    WHERE a.attrelid = c.oid AND x.grantee = 0 AND x.privilege_type = 'SELECT'))
+),
+secdef AS (
+  SELECT format('%I.%I', n.nspname, p.proname) AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+    AND has_schema_privilege(n.oid, 'USAGE') AND has_function_privilege(p.oid, 'EXECUTE')
 )
 SELECT r.rolname, r.rolsuper, r.rolbypassrls,
-  coalesce((SELECT array_agg(g.rolname::text) FROM m JOIN pg_roles g ON g.oid = m.roleid
-            WHERE g.rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program',
-                                'pg_signal_backend', 'rds_superuser', 'azure_pg_admin')), '{}'),
+  coalesce((SELECT array_agg(g.rolname::text ORDER BY g.rolname) FROM m JOIN pg_roles g ON g.oid = m.roleid
+            WHERE g.oid <> r.oid), '{}'),
   EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE c.relowner = r.oid AND c.relkind IN ('r', 'p')
             AND n.nspname NOT IN ('pg_catalog', 'information_schema')),
-  current_setting('server_version_num')::int
+  current_setting('server_version_num')::int,
+  (SELECT count(*) FROM pub), coalesce((SELECT (array_agg(name ORDER BY name))[1:6] FROM pub), '{}'),
+  (SELECT count(*) FROM secdef), coalesce((SELECT (array_agg(name ORDER BY name))[1:6] FROM secdef), '{}')
 FROM pg_roles r WHERE r.rolname = current_user`
+
+// readAccessSQL counts the user tables and views, and those the current role may read: SELECT on the table or on
+// one of its columns, held or reached by SET ROLE, as anyone holding its password can. Schema USAGE is not needed:
+// pg_stats shows the most common values of every table the role may select from. Extension objects count too,
+// except those PUBLIC or pg_monitor may read (the pg_stat_statements view, pg_buffercache). It names at most 6
+// readable ones, and says whether the role reads every table: superuser or member of pg_read_all_data.
+const readAccessSQL = `WITH ` + auditLabel + ` setroles AS (
+  SELECT oid FROM pg_roles WHERE pg_has_role(oid, 'MEMBER') AND NOT pg_has_role(oid, 'USAGE')
+)
+SELECT current_user::text, count(*) FILTER (WHERE readable), count(*),
+  coalesce((array_agg(name ORDER BY name) FILTER (WHERE readable))[1:6], '{}'),
+  pg_has_role('pg_read_all_data', 'MEMBER')
+FROM (
+  SELECT format('%I.%I', n.nspname, c.relname) AS name,
+    coalesce(has_any_column_privilege(c.oid, 'SELECT')
+      OR EXISTS (SELECT 1 FROM setroles s WHERE has_any_column_privilege(s.oid, c.oid, 'SELECT')), false) AS readable
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ` + userRelations + `
+    AND NOT (` + extensionObject + ` AND (has_any_column_privilege('public', c.oid, 'SELECT')
+                                    OR has_any_column_privilege('pg_monitor', c.oid, 'SELECT')))
+) t`
 
 // newestTestedMajor is the newest PostgreSQL major of the CI matrix, the newest one whose volatile built-in functions
 // the restricted-mode denylist was checked against (TestCatalogVolatileClassified).
@@ -43,6 +94,7 @@ func versionWarning(versionNum int) string {
 
 // auditMemberships maps a privileged membership to the text of its warning.
 var auditMemberships = []struct{ role, text string }{
+	{"pg_read_all_data", "reads every table (pg_read_all_data)"},
 	{"pg_read_server_files", "can read server files (pg_read_server_files)"},
 	{"pg_write_server_files", "can write server files (pg_write_server_files)"},
 	{"pg_execute_server_program", "can run server programs (pg_execute_server_program)"},
@@ -50,6 +102,10 @@ var auditMemberships = []struct{ role, text string }{
 	{"rds_superuser", "has cloud admin rights (rds_superuser)"},
 	{"azure_pg_admin", "has cloud admin rights (azure_pg_admin)"},
 }
+
+// statsRoles are the built-in roles that read statistics and settings, not table rows: a membership of one of them
+// is no warning.
+var statsRoles = []string{"pg_monitor", "pg_read_all_settings", "pg_read_all_stats", "pg_stat_scan_tables"}
 
 // startAudit launches the role audit after a successful connection, unless it ran already, is running,
 // or the access mode is unrestricted. A failed audit goes back to idle so the next connection runs it again.
@@ -70,10 +126,14 @@ func (d *DB) startAudit() {
 func (d *DB) runAudit() {
 	ctx, cancel := context.WithTimeout(context.Background(), auditTimeout)
 	defer cancel()
-	var warnings []string
+	var lines []string
 	err := d.run(ctx, true, false, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		warnings, err = AuditRole(ctx, tx)
+		a, err := ReadAccess(ctx, tx)
+		if err != nil {
+			return err
+		}
+		warnings, err := AuditRole(ctx, tx)
+		lines = append([]string{a.String()}, warnings...)
 		return err
 	})
 
@@ -83,22 +143,61 @@ func (d *DB) runAudit() {
 		d.audit = auditIdle
 		return
 	}
-	for _, w := range warnings {
-		logf("%s", w)
+	for _, l := range lines {
+		logf("%s", l)
 	}
 	d.audit = auditComplete
 	close(d.auditDone)
 }
 
+// Access is what the role reads of the user tables and views of the database.
+type Access struct {
+	Role            string
+	Readable, Total int64
+	Names           []string // the first readable ones, by name, at most 6
+	ReadsAll        bool     // superuser or member of pg_read_all_data: every table, those created later too
+}
+
+// String returns "role <r>: reads <n> of <m> tables and views", followed by the first readable names.
+func (a Access) String() string {
+	s := fmt.Sprintf("role %s: reads %d of %d tables and views", a.Role, a.Readable, a.Total)
+	if a.Readable > 0 {
+		s += ": " + names(a.Names, a.Readable)
+	}
+	return s
+}
+
+// ReadAccess counts the user tables and views the role of tx may read.
+func ReadAccess(ctx context.Context, tx pgx.Tx) (Access, error) {
+	var a Access
+	err := tx.QueryRow(ctx, readAccessSQL).Scan(&a.Role, &a.Readable, &a.Total, &a.Names, &a.ReadsAll)
+	return a, err
+}
+
+// names joins the first 5 of list, with an ellipsis when total is larger.
+func names(list []string, total int64) string {
+	if len(list) > 5 {
+		list = list[:5]
+	}
+	s := strings.Join(list, ", ")
+	if total > int64(len(list)) {
+		s += ", …"
+	}
+	return s
+}
+
 // AuditRole returns the warnings about the role of tx: a server newer than the tested ones, superuser, row-level
-// security bypass, privileged memberships, owned tables. It returns no warning for a role that can only read.
+// security bypass, privileged or other memberships, owned tables, user tables granted to PUBLIC, executable
+// SECURITY DEFINER functions. It returns no warning for a role that holds only the rights it was granted to read.
 func AuditRole(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	var warnings []string
 	var name string
 	var super, bypass, owns bool
-	var roles []string
+	var roles, pub, secdef []string
 	var versionNum int
-	if err := tx.QueryRow(ctx, auditRoleSQL).Scan(&name, &super, &bypass, &roles, &owns, &versionNum); err != nil {
+	var pubCount, secdefCount int64
+	if err := tx.QueryRow(ctx, auditRoleSQL).Scan(&name, &super, &bypass, &roles, &owns, &versionNum,
+		&pubCount, &pub, &secdefCount, &secdef); err != nil {
 		return nil, err
 	}
 	if w := versionWarning(versionNum); w != "" {
@@ -111,15 +210,29 @@ func AuditRole(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	if bypass {
 		warnings = append(warnings, prefix+"bypasses row-level security")
 	}
-	for _, m := range auditMemberships {
-		for _, r := range roles {
-			if r == m.role {
-				warnings = append(warnings, prefix+m.text)
-			}
+	var others []string
+	for _, r := range roles {
+		i := slices.IndexFunc(auditMemberships, func(m struct{ role, text string }) bool { return m.role == r })
+		switch {
+		case i >= 0:
+			warnings = append(warnings, prefix+auditMemberships[i].text)
+		case !slices.Contains(statsRoles, r):
+			others = append(others, r)
 		}
+	}
+	if len(others) > 0 {
+		warnings = append(warnings, prefix+"is a member of "+strings.Join(others, ", ")+", and holds what they were granted")
 	}
 	if owns {
 		warnings = append(warnings, prefix+"owns tables; prefer a role with SELECT only")
+	}
+	if pubCount > 0 {
+		warnings = append(warnings, fmt.Sprintf("%s%d table(s) or view(s) readable by every role through a grant to PUBLIC: %s",
+			prefix, pubCount, names(pub, pubCount)))
+	}
+	if secdefCount > 0 {
+		warnings = append(warnings, fmt.Sprintf("%scan execute %d SECURITY DEFINER function(s), which run with their owner's rights (PostgreSQL grants EXECUTE to PUBLIC by default): %s",
+			prefix, secdefCount, names(secdef, secdefCount)))
 	}
 	return warnings, nil
 }

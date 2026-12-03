@@ -3,6 +3,7 @@ package main
 // usage is printed by --help and -h: the flags and defaults of the README flag table.
 const usage = `Usage: postgres-dba-mcp [flags] [DATABASE_URI]
        postgres-dba-mcp setup [flags] [DATABASE_URI]   register the server and the skills with your AI clients (setup --help)
+       postgres-dba-mcp role [flags]                   print the SQL script that creates the role of the server (role --help)
 
 MCP server for one PostgreSQL database. The URI can also be set in DATABASE_URI.
 Flags can come before or after the URI, as --name=value or --name value.
@@ -19,6 +20,7 @@ Flags:
   --statement-timeout  server-side timeout of every statement, a Go duration above 0 (default 30s)
   --allow-function     function name or pattern to allow in restricted mode; repeatable
   --deny-function      function name or pattern to refuse in restricted mode; repeatable
+  --require-observer   connect at startup and refuse to start when the role can read a table or view (default false)
   --host               HTTP transports: address to bind (default 127.0.0.1)
   --port               HTTP transports: port to listen on (default 8000)
   --allow-remote       HTTP transports: allow binding a non-loopback address (default false)

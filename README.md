@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h1 align="center">Bounded, read-only Postgres MCP server</h1>
+<h1 align="center">The PostgreSQL MCP server you can point at production</h1>
 
 <p align="center"><a href="https://glama.ai/mcp/servers/a-lafon/postgres-dba-mcp"><img alt="a-lafon/postgres-dba-mcp MCP server" src="https://glama.ai/mcp/servers/a-lafon/postgres-dba-mcp/badges/score.svg"></a></p>
 
@@ -15,18 +15,32 @@ Let Claude Code, Codex or any MCP client explore a PostgreSQL database, run SQL,
 
 A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows. It keeps the nine tools and parameters of [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0 and adds a tenth, `analyze_locks`; coming from crystaldba, switching is one line of client configuration, and [MIGRATION.md](MIGRATION.md) lists what changes.
 
-## Why a bounded, read-only Postgres MCP server
+## Four risks, and what holds each
+
+An AI agent connected to a production database brings four risks. For each, the table says what PostgreSQL holds and what the server holds.
+
+**Only PostgreSQL guarantees.** An agent that has a shell, as Claude Code and Codex do, can read the connection URI in its MCP configuration and run `psql` with it. Whatever the server checks, refuses or erases is then out of the way. The server column is a guard rail for the normal flow of tool calls, not a barrier. The PostgreSQL column holds in both cases.
+
+| Risk | Held by PostgreSQL: what the role cannot do | Held by the server: the normal flow only |
+|---|---|---|
+| 1. The agent writes | The role that [`role`](#read-only-role) creates is granted no write privilege on any object. It keeps what PostgreSQL grants `PUBLIC`: temporary tables, and `CREATE` in schema `public` on PostgreSQL 14 and on clusters upgraded from it. | [Restricted mode](#security-model), on by default: one `SELECT`-like statement, parsed with PostgreSQL's own parser, the functions it names checked, inside a read-only transaction that is rolled back. |
+| 2. The agent overloads the database | [`CONNECTION LIMIT 5`](#read-only-role) on the role. Its `statement_timeout` of 30 s is a default that a session can change. | [Timeouts](#security-model) on every transaction (statement, lock, idle in transaction), a pool of at most 5 connections, and [results capped](#output-format) in rows, bytes and cell length. |
+| 3. The role has too many rights | The role holds what the [script](#read-only-role) grants: `CONNECT`, `pg_read_all_stats`, `SELECT` on sequences, and the tables opened with `--table`. | The [startup audit](#read-only-role) counts the tables the role reads and warns about superuser, memberships, grants to `PUBLIC` and `SECURITY DEFINER` functions. `--require-observer` refuses to start when the role reads a table. |
+| 4. Production data leaves for the model provider | The observer role is granted `SELECT` on no table; grants to `PUBLIC`, memberships and `SECURITY DEFINER` functions can still reach rows ([the list](#what-remains-readable)). `--table` opens whole tables only ([Production data](#production-data)). | Literals and comments [erased](#query-texts) from the query texts the tools show. In restricted mode, the views of other sessions' query texts and the `SECURITY DEFINER` functions a statement names are [refused](#security-model). Some values remain readable: [the list](#what-remains-readable). |
+
+Also:
 
 - **Bounded, announced results.** Compact CSV with an explicit footer. Every result is capped in rows, bytes and cell length, and every cut is announced.
-- **A restricted mode, on by default.** Each statement is parsed with PostgreSQL's own parser (libpg_query), every function it names is checked wherever it stands, and it runs inside a read-only transaction.
+- **A restricted mode, on by default.** Each statement is parsed with PostgreSQL's own parser (libpg_query), the functions it names are checked, and it runs inside a read-only transaction; a function reached through a view, an operator or a cast is not checked.
 - **One static Go binary** that starts in milliseconds.
 
-## Measured against crystaldba/postgres-mcp 0.3.0
+## Measured
 
-On a PostgreSQL 17 database, as a read-only role, on 2026-11-01:
+On a PostgreSQL 17 database, as a read-only role:
 
-- **131 of 131** attack statements refused in restricted mode;
-- **9 MB** of memory in a Linux container.
+- **143 of 143** attack statements refused in restricted mode (2026-12-01);
+- **9 MB** of memory in a Linux container (2026-11-01);
+- **61 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-02).
 
 Method, every number including where postgres-dba-mcp does worse, and the comparison with crystaldba/postgres-mcp 0.3.0: [BENCHMARK.md](BENCHMARK.md). To run the harness: [bench/README.md](bench/README.md).
 
@@ -244,6 +258,9 @@ Four agent skills, in [`skills/`](skills), each a `SKILL.md` that the client loa
 
 [`setup`](#setup) does what follows for you.
 
+<details>
+<summary>Register the server with Claude Code by hand: command, <code>.mcp.json</code>, connection options, Docker</summary>
+
 Register the server with the database URI in its environment:
 
 ```sh
@@ -287,9 +304,14 @@ Through Docker, `localhost` inside the container is the container itself, and th
 }
 ```
 
+</details>
+
 ## Quick start with Codex
 
 [`setup`](#setup) does what follows for you.
+
+<details>
+<summary>Register the server with Codex by hand: command, <code>config.toml</code>, timeout</summary>
 
 Register the server with the database URI in its environment:
 
@@ -307,9 +329,14 @@ env = { DATABASE_URI = "postgres://pgdba_ro:secret@localhost:5432/pgdba" }
 
 Codex stops waiting for a tool after `tool_timeout_sec` (60 s by default). If you raise `--statement-timeout` above that, raise `tool_timeout_sec` in the same entry too.
 
+</details>
+
 ## Several databases
 
 One process serves one database. To use several, add one server entry per database (with [`setup`](#setup), run it once per database with `--name`). Each entry gets its own tools, so you can write permission rules per server. Use a read-only role everywhere, and `--access-mode=unrestricted` only where writes are intended.
+
+<details>
+<summary>Two entries, and permission rules per entry</summary>
 
 ```json
 {
@@ -338,9 +365,14 @@ In Claude Code, permission rules name the server, so the two entries above can b
 }
 ```
 
+</details>
+
 ## Credentials outside the URI
 
 You do not have to put the password in the URI or in `.mcp.json`. The driver (pgx) reads the standard libpq sources itself; this server adds no option for them.
+
+<details>
+<summary>pgpass file, <code>PGPASSWORD</code>, service file</summary>
 
 A URI without a password, with the password read from `~/.pgpass` (or the file named by `PGPASSFILE`) or from `PGPASSWORD`:
 
@@ -367,51 +399,117 @@ sslmode=verify-full
 
 The password never appears in the server's log: the startup line shows `user@host:port/db` only.
 
+</details>
+
 ## Read-only role
 
-In `restricted` mode the server refuses writes, but the Postgres role is the real barrier. Give the server a role that can only read:
+In `restricted` mode the server refuses writes, but the PostgreSQL role decides what the server can read and write. `postgres-dba-mcp role` prints the SQL script that creates that role. It never connects and runs nothing: review the script, then run it as a superuser, connected to the database the server will use.
 
-```sql
-CREATE ROLE pgdba_ro LOGIN PASSWORD 'change-me';
-GRANT pg_read_all_stats TO pgdba_ro;                      -- pg_stat_statements text and other sessions' statistics
-GRANT USAGE ON SCHEMA public TO pgdba_ro;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO pgdba_ro;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO pgdba_ro;   -- tables created later
-GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO pgdba_ro;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO pgdba_ro;   -- sequences created later
+```sh
+postgres-dba-mcp role > role.sql                                                  # observer: no table
+postgres-dba-mcp role --table public.orders --table public.accounts > role.sql   # observer and two whole tables
+psql -v ON_ERROR_STOP=1 -d app -f role.sql
+psql -d app -c '\password pgdba_observer'
 ```
 
-The sequence grants let the sequence check of `analyze_db_health` read `last_value`; without them it reports `! <n> sequences not checked` on every database with a serial or identity column.
+The script runs in one transaction. It:
 
-Without `pg_read_all_stats`, `analyze_locks` still reports the pids, the locks and the chains, but the waits, states, transaction ages and query texts of other roles' sessions come back as `\N` and it says so in a `-- session details hidden: grant pg_read_all_stats to <role> …` line. From PostgreSQL 15 on, a `NOINHERIT` member of `pg_read_all_stats` reads nothing either, and is reported the same way; PostgreSQL 14 grants it on membership alone. Either way the line appears only when the report really hides something. In the same case, `analyze_db_health` reports the sessions whose state it cannot read instead of counting them as not idle in transaction, and `analyze_workload_indexes` counts the statement texts it cannot read instead of trying to plan them.
+- creates the role (`--name`, default `pgdba_observer`) with `LOGIN`, no password (set it with `\password`), and `CONNECTION LIMIT 5`. The server opens up to 5 connections, so the limit must be 5 times the number of server instances that share the role; a session refused by the limit gets an error that says so;
+- grants `CONNECT` on the current database;
+- grants `pg_read_all_stats`. Removing that line is the strict setting: PostgreSQL then hides the query texts and session details of other roles, and slow-query analysis is lost (see below);
+- grants `SELECT` on the existing sequences of every schema, and on the sequences that today's table owners create later, so that the sequence check of `analyze_db_health` can read `last_value`. A sequence is a counter, not table rows. It is one separate block; without it, the check reports `! <n> sequences not checked`. Run by a role that is not a superuser, as on a managed service, a grant that role may not give (a sequence, or the future sequences of an owner, that it has no right over) is skipped with a `NOTICE` naming it, and the rest of the script still runs;
+- sets `default_transaction_read_only = on` and `statement_timeout = '30s'` for the role. These are defaults a session can change, not protections;
+- with `--table schema.table`, repeatable, grants `USAGE` on the schema and `SELECT` on the whole table. Names are taken as the catalog writes them, case included. Column grants are not generated.
 
-Repeat the `USAGE`, `SELECT` and `ALTER DEFAULT PRIVILEGES` lines for every other schema the agent should see. After the first connection the server warns on stderr when the role is a superuser, bypasses row-level security, owns tables, or belongs to a powerful built-in role (`pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`, `pg_signal_backend`, `rds_superuser`, `azure_pg_admin`). It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
+It grants no write privilege of any kind.
+
+| Level | What the role reads | What the tools keep |
+|---|---|---|
+| Observer (default) | No table rows. Like every role, the catalog: names, column defaults, `CHECK` constraints, view and function definitions, comments and partial-index predicates, which can hold literal values. The statistics views, and with `pg_read_all_stats` the statement texts of `pg_stat_statements`, which can hold literal values too. | `list_schemas`, `list_objects`, `get_object_details`, `get_top_queries`, `analyze_db_health`, `analyze_locks`. `execute_sql` and `explain_query` fail on a table with SQLSTATE 42501, the index advice cannot plan a query, and the index check reports the large btree indexes as `bloat not estimated`. |
+| Open tables | Every row and column of the tables named with `--table`. | Plans and index advice on those tables too. What the tools read there is sent to the model provider. |
+| Read everything | Every table, with `GRANT SELECT ON ALL TABLES IN SCHEMA` or `pg_read_all_data`. Not generated by `role`. | Everything. |
+
+When a tool hits SQLSTATE 42501 on a table, the error adds the `GRANT SELECT ON <table> TO <role>` that would open it, and says that the rows of that table would then be sent to the model provider.
+
+<details>
+<summary>What the tools report without <code>pg_read_all_stats</code></summary>
+
+Without `pg_read_all_stats`, `analyze_locks` still reports the pids, the locks and the chains, but the waits, states, transaction ages and query texts of other roles' sessions come back as `\N` and it says so in a `-- session details hidden: grant pg_read_all_stats to <role> …` line. From PostgreSQL 15 on, a `NOINHERIT` member of `pg_read_all_stats` reads nothing either, and is reported the same way; PostgreSQL 14 grants it on membership alone. Either way the line appears only when the report really hides something. In the same case, the open transactions that `analyze_locks` lists leave out the sessions of other roles and count them in a `-- <n> sessions of other roles not listed: grant pg_read_all_stats to <role> …` line, `analyze_db_health` reports the sessions whose state it cannot read instead of counting them as not idle in transaction, and `analyze_workload_indexes` counts the statement texts it cannot read instead of trying to plan them.
+
+</details>
+
+After the first connection the server logs on stderr what the role reads, `role pgdba_observer: reads 0 of 42 tables and views`, with the first five names when it reads some. It warns when the role:
+
+- is a superuser, bypasses row-level security, or owns tables;
+- belongs to `pg_read_all_data` or to a powerful built-in role (`pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`, `pg_signal_backend`, `rds_superuser`, `azure_pg_admin`);
+- belongs to any other role, except `pg_read_all_stats`, `pg_monitor`, `pg_read_all_settings` and `pg_stat_scan_tables`: it holds what that role was granted;
+- can read user tables or views through a grant to `PUBLIC`, on the table or on a column;
+- can execute `SECURITY DEFINER` functions, which run with their owner's rights. PostgreSQL grants `EXECUTE` on a new function to `PUBLIC` by default.
+
+It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
+
+With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role is a superuser or a member of `pg_read_all_data`, when it can read at least one user table or view, or when it cannot check. A table or view counts when the role, or a role it can switch to with `SET ROLE`, has `SELECT` on it or on one of its columns, with or without `USAGE` on its schema: `pg_stats` shows the most common values of every table the role may select from. The objects of an extension count too, except those every role or `pg_monitor` may read, such as the `pg_stat_statements` view.
+
+## Production data
+
+Every tool result is sent to the model provider. What can reach it depends first on what the role reads, which PostgreSQL enforces, then on what the server erases or refuses in its own outputs, which holds for the normal flow of tool calls only.
+
+The role decides. [Read-only role](#read-only-role) describes the three access levels: observer (the default of `role`: `SELECT` on no table), open tables (`--table`: every row of those tables) and read everything (not generated). PostgreSQL holds the first two, except for the rows that other objects reach on the role's behalf: [What remains readable](#what-remains-readable).
+
+The server, in its own outputs:
+
+- erases every literal and comment from the query texts that `get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show ([Query texts](#query-texts));
+- in restricted mode, refuses the views and functions that return other sessions' query texts (`pg_stat_activity`, `pg_stat_statements`, `pg_stat_get_activity()`, …) in `execute_sql`, `explain_query` and the index tools;
+- in restricted mode, refuses a `SECURITY DEFINER` function that a statement names, even when the statement is only planned, and a function name written as a field, which PostgreSQL runs as a call ([Security model](#security-model)).
+
+**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-dba-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-02, on PostgreSQL 17.12, of 61 attempts: 6 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
+
+### What remains readable
+
+Each item below is a case of the proof in which the value appears.
+
+- **Query texts, outside the server.** `pg_read_all_stats`, which `role` grants, lets the role read every query text whole: through `psql` or any other client with the same credentials, and through `execute_sql` with `--access-mode=unrestricted`. Remove that grant for the strict setting: PostgreSQL then hides the texts of other roles, and slow-query analysis is lost.
+- **Query texts under another name.** A view or a function built over `pg_stat_activity` or `pg_stat_statements` is not refused. The check knows the names of PostgreSQL's views and functions, and of the `pg_stat_monitor` and `pg_qualstats` extensions, only.
+- **What erasure keeps.** Identifiers, quoted aliases and function names included; the shape of a query: the number of items of an `IN` list, and a minus sign in the texts of `pg_stat_activity`; the start of a text that `track_activity_query_size` cut, up to the token where it was cut.
+- **Session details.** `analyze_locks` shows the user name and the `application_name` of each session as they are.
+- **`SECURITY DEFINER` functions reached without being named.** A view, an operator, a cast, a row-level security policy or a wrapper function runs one without the statement naming it, so the check passes. A wrapper declared `IMMUTABLE` is evaluated by the planner: its value appears in a plain `explain_query` plan, and in an error of the index tools on a table the role reads. A function given to `--allow-function` passes too. A domain `CHECK` constraint and a parameter default run one the same way, outside the proof. The startup audit lists the `SECURITY DEFINER` functions the role can execute; PostgreSQL grants `EXECUTE` on them to `PUBLIC` until `REVOKE EXECUTE ON FUNCTION … FROM PUBLIC`.
+- **Literals stored in the schema.** The schema tools show column defaults, `CHECK` constraints (validated or not), view definitions, comments and partial-index predicates, which every role reads in the catalog. Outside the proof, `execute_sql` reads more of the catalog that can hold literals: function bodies, row-level security policies, trigger `WHEN` conditions, and the settings of roles and databases (`ALTER ROLE … SET`). This list is not exhaustive.
+- **Rights beyond the script.** A table or view granted to `PUBLIC`, a membership in a role that reads a table, `pg_read_all_data`: PostgreSQL lets the role read, the startup audit warns, and `--require-observer` refuses to start.
+- **Tables opened on purpose.** Every row of a table opened with `--table`, error messages included (`invalid input syntax for type integer: "<value>"`).
 
 ## Sensitive columns
 
-Restricted mode prevents writes, not reads: any column the role can read can end up in the model's context. If some columns must stay out of reach, the role is the barrier. Create a dedicated role and grant it only what it may see, instead of `SELECT ON ALL TABLES`.
+`role --table` opens whole tables, and `role` generates no column grant. A column grant makes `EXPLAIN` fail as soon as a statement names a hidden column. On the test fixture, with `SELECT (id, plan, created_at)` granted on a table that also has `email`, `explain_query` fails with SQLSTATE 42501 on `SELECT id, email, plan, created_at FROM accounts WHERE id = 1`, as it does on any query that filters on `email`, and `SELECT *` fails in `execute_sql`. An ORM that selects every column gets the same error on most of its workload, which then cannot be explained or given index advice.
 
-With column-level grants (`SELECT *` is then refused by Postgres with SQLSTATE 42501, and the agent must name the columns it may read):
+For a table with sensitive columns, two choices.
 
-```sql
-CREATE ROLE pgdba_agent LOGIN PASSWORD 'change-me';
-GRANT pg_read_all_stats TO pgdba_agent;
-GRANT USAGE ON SCHEMA public TO pgdba_agent;
-GRANT SELECT (id, name, created_at) ON public.accounts TO pgdba_agent;   -- not the email column
-```
+1. **Leave the table closed.** The observer still sees its columns, indexes, sizes, locks and the statements that use it, with literals erased. Plans and index advice fail on it with a permission error.
+2. **Expose a view, owned by a role that can read the table, with only the columns the agent may see, and open the view.**
 
-Or through a view without the sensitive columns:
+   ```sql
+   -- run as the owner of app.accounts
+   CREATE VIEW app.accounts_public AS SELECT id, plan, created_at FROM app.accounts;
+   ```
 
-```sql
-CREATE VIEW public.accounts_safe AS SELECT id, name, created_at FROM public.accounts;
-GRANT SELECT ON public.accounts_safe TO pgdba_agent;
-```
+   ```sh
+   postgres-dba-mcp role --table app.accounts_public > role.sql
+   ```
 
-Keep in mind that `pg_read_all_stats` shows the text of statements run by other users in `pg_stat_statements`, which can contain literal values.
+   What that implies, checked on the test fixture:
+
+   - The role reads every row of the view, with the rights of the view's owner, and those rows go to the model provider. Leave `security_invoker` off (PostgreSQL 15 and later): with it, PostgreSQL checks the table's rights of the caller, and the view returns SQLSTATE 42501.
+   - Statements on the table itself still fail with SQLSTATE 42501, in `execute_sql`, `explain_query` and the index tools. The workload of the application is written against the table, so the agent must rewrite a query against the view to read its plan. That plan scans the table, and `hypothetical_indexes` on the table work in it.
+   - `analyze_query_indexes` does not look through the view: on a query over the view it finds no column to index.
+   - The role now reads a view: the startup log counts it, and `--require-observer` refuses to start.
+   - A column added to the table later stays out of the view: PostgreSQL expands the view's column list when the view is created.
+   - The schema tools show the view's definition, literals included.
 
 ## Flags
 
 Flags can come before or after the database URI, as `--name=value` or `--name value`.
+
+<details>
+<summary>Every flag and environment variable</summary>
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -426,6 +524,7 @@ Flags can come before or after the database URI, as `--name=value` or `--name va
 | `--statement-timeout` | `30s` | Server-side timeout of every statement (a Go duration, above 0) |
 | `--allow-function` | none | Function name or pattern to allow in restricted mode; repeatable, `schema.name` and `*` wildcards accepted |
 | `--deny-function` | none | Function name or pattern to refuse in restricted mode; repeatable, same syntax |
+| `--require-observer` | `false` | Connect at startup and refuse to start when the role can read a user table or view ([Read-only role](#read-only-role)) |
 | `--host` | `127.0.0.1` | HTTP transports: address to bind |
 | `--port` | `8000` | HTTP transports: port to listen on |
 | `--allow-remote` | `false` | HTTP transports: allow binding a non-loopback address |
@@ -437,6 +536,8 @@ Flags can come before or after the database URI, as `--name=value` or `--name va
 
 Environment: `DATABASE_URI` (the connection string), plus the libpq variables the driver reads (`PGPASSWORD`, `PGPASSFILE`, `PGSERVICEFILE`, `PGSSLMODE`, and so on).
 
+</details>
+
 ## Tools
 
 Tools belong to a group, which `--tools` can switch off.
@@ -446,17 +547,20 @@ Tools belong to a group, which `--tools` can switch off.
 - `get_object_details` (schema): show a table, view, sequence or extension in a compact form (columns, keys, indexes, constraints, triggers).
 - `execute_sql` (query): run one SQL statement, read-only in restricted mode, with a bounded result.
 - `explain_query` (explain): summarize the plan of a query, optionally with `analyze` (SELECT only), `verbose` text, or hypothetical indexes.
-- `get_top_queries` (stats): rank the statements of the current database from `pg_stat_statements` by resources, total time or mean time. Without `pg_read_all_stats`, the query text of other roles is masked by PostgreSQL and the output says so.
+- `get_top_queries` (stats): rank the statements of the current database from `pg_stat_statements` by resources, total time or mean time. The query text is shown with its literals and comments erased (see [Query texts](#query-texts)). Without `pg_read_all_stats`, the query text of other roles is masked by PostgreSQL and the output says so.
 - `analyze_db_health` (health): check indexes, connections, vacuum and dead rows, sequences, replication, cache hit rates and constraints, and report the problems only.
 - `analyze_query_indexes` (index): recommend indexes for up to 10 given queries.
-- `analyze_workload_indexes` (index): recommend indexes for the frequent slow statements of `pg_stat_statements`.
-- `analyze_locks` (locks): report the lock waits in progress of the current database, one row per blocked session and direct blocker, with the root of each chain, the lock and the durations. `waiting` is the age of the blocked statement, an upper bound on the wait, because PostgreSQL records no start time for a lock wait. It only reads; it never cancels or terminates a session. With nothing waiting it answers `-- no lock wait in progress`. Without `pg_read_all_stats` it still reports the pids and the locks, but the durations, states and query texts of other roles' sessions come back as `\N`.
+- `analyze_workload_indexes` (index): recommend indexes for the frequent slow statements of `pg_stat_statements`. The workload query lines are shown with their literals and comments erased.
+- `analyze_locks` (locks): report the lock waits in progress of the current database, one row per blocked session and direct blocker, with the root of each chain, the lock and the durations. `waiting` is the age of the blocked statement, an upper bound on the wait, because PostgreSQL records no start time for a lock wait. It only reads; it never cancels or terminates a session. With nothing waiting it answers `-- no lock wait in progress`. A second table follows, under `-- open transactions, oldest first`: every session of the current database with an open transaction except the server's own (its role under its application name, `postgres-dba-mcp`), with its pid, user, application, state, transaction and query ages, wait event and query. Query texts in both tables have their literals and comments erased. Without `pg_read_all_stats` it still reports the pids and the locks, but the durations, states and query texts of other roles' sessions come back as `\N`, and their open transactions are counted, not listed.
 
 Hypothetical indexes and the index tools need the `hypopg` extension; `get_top_queries` and `analyze_workload_indexes` need `pg_stat_statements` (also listed in `shared_preload_libraries`).
 
 ## Output format
 
 Tools return plain text, never structured JSON.
+
+<details>
+<summary>Tables, NULL, cut cells, footers, errors, with an example</summary>
 
 - Tables are CSV with a header row. A field is quoted when it contains a comma or a double quote, has a leading or trailing space, or is empty.
 - `NULL` is written `\N`. Newlines, carriage returns and tabs inside a value are written `\n`, `\r` and `\t`, so every record is one line.
@@ -466,7 +570,7 @@ Tools return plain text, never structured JSON.
 - Every table ends with a footer starting with `--` (`list_schemas` and `list_objects` may also start with one `--` note line, before the header): `-- 12 rows, 38 ms`, `-- 100 rows, truncated (more than 100), 38 ms`, or `-- 57 rows, truncated (32768-byte limit), 38 ms`. Truncated results add a line suggesting to refine the query. Statements with no rows end with their command tag (`-- UPDATE 3, 3 ms`).
 - `explain_query` ends with a footer `-- plan, <duration>`, the wall time of the whole call.
 - A result never exceeds `--max-bytes`, and rows never exceed `max_rows` (default `--max-rows`).
-- Errors come back as a tool error (`isError: true`) whose text starts with `ERROR: `, followed by `(SQLSTATE <code>)`, `DETAIL:`, `HINT:` and `POSITION:` lines when Postgres provides them. A statement timeout, which Postgres reports without the limit, gets a `HINT:` naming `--statement-timeout` and how to bound the query.
+- Errors come back as a tool error (`isError: true`) whose text starts with `ERROR: `, followed by `(SQLSTATE <code>)`, `DETAIL:`, `HINT:` and `POSITION:` lines when Postgres provides them. A statement timeout, which Postgres reports without the limit, gets a `HINT:` naming `--statement-timeout` and how to bound the query. A permission error on a table (SQLSTATE 42501) gets a `HINT:` with the `GRANT SELECT` that would open it and says that its rows would then be sent to the model provider; a role at its `CONNECTION LIMIT` (SQLSTATE 53300) gets one saying the limit must be 5 times the number of server instances sharing the role.
 
 Example:
 
@@ -477,15 +581,37 @@ id,name,created_at
 -- 2 rows, 4 ms
 ```
 
+</details>
+
+## Query texts
+
+`get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show the text of queries that other sessions ran, read from `pg_stat_statements` and `pg_stat_activity`. `pg_stat_statements` replaces most constants by `$n` itself, but keeps the literals of utility statements (`ALTER ROLE … PASSWORD '…'`, `COPY (SELECT …) TO …`) and every comment; `pg_stat_activity` shows the text as the client sent it. Before showing a text, these tools pass it through PostgreSQL's own lexer (libpg_query): every constant (string in any quoting, number, bit string) is replaced by a `$n` placeholder numbered after the parameters the text already has, every comment is removed, and whitespace runs become one space. A plain string with a backslash before a quote (`'O\'Brien'`) reads differently when the session that ran it had `standard_conforming_strings` off, so the text is cut before that string and ends with `…`.
+
+```
+ALTER ROLE app PASSWORD 'hunter2'                             ->  ALTER ROLE app PASSWORD $1
+SELECT * FROM users WHERE email = 'a@b.c' /* user=42 */       ->  SELECT * FROM users WHERE email = $1
+SELECT * FROM users WHERE email = 'alice@exa   (cut)          ->  SELECT * FROM users WHERE email = …
+```
+
+- A text that `track_activity_query_size` cut inside a string, a quoted identifier, a dollar quote or a comment is kept up to the start of that token, followed by `…`.
+- A text PostgreSQL masks as `<insufficient privilege>` is handled as before: counted, never planned.
+- Quoted identifiers are kept: they name objects.
+
+In restricted mode, `execute_sql`, `explain_query` and the index tools refuse the views that return these texts whole (see the security model below). This is what the server does to its own outputs. What a role can read is what PostgreSQL enforces: a role with `pg_read_all_stats` reads these texts whole through any other client, and through `execute_sql` in unrestricted mode. The schema tools are unchanged and show the literals stored in the schema: column defaults, `CHECK` constraints, view definitions, comments and partial-index predicates.
+
 ## Security model
 
 Layers, from the outside in:
 
 1. **The database role.** It decides what can be read. Use the read-only role above.
 2. **A read-only transaction.** Every tool except `execute_sql` in unrestricted mode runs inside `BEGIN TRANSACTION READ ONLY`, which is always rolled back. Postgres itself refuses writes.
-3. **The statement check (restricted mode).** `execute_sql` accepts exactly one statement of the kind `SELECT` (including `VALUES`, `TABLE` and `WITH ... SELECT`), `EXPLAIN` of one of those, or `SHOW`. It refuses `SELECT ... INTO`, row locking (`FOR UPDATE`), data-modifying `WITH`, transaction control, `SET`, `COPY` and everything else, and it says why. Statements travel to Postgres over the extended query protocol, which carries one statement per message, so a second statement cannot ride along on a call the check let through. A refusal that `--access-mode=unrestricted` would have run names that flag, except for a function of the denylist below: that mode is what denies it.
-4. **A function denylist, checked on the whole statement.** Every function the statement names is checked, wherever it stands: in `FROM`, in a subquery, in a CTE, in an argument. This closes the bypass of crystaldba/postgres-mcp 0.3.0, which does not check function names in `FROM`, so a "read-only" call can run functions such as `pg_read_file` or `pg_advisory_lock` ([CVE-2026-85620](https://github.com/advisories/GHSA-cm87-gp55-7cgj)). A function the statement does not name, because an operator, a cast or a view reaches it, is not checked (see the limits below). The built-in list covers large objects (`lo_*`), `set_config`, advisory locks, `pg_notify`, backend cancel and terminate, server file reads (`pg_read_file`, `pg_ls_*`), replication slot and WAL control, statistics resets, index maintenance (`brin_summarize_*`, `gin_clean_pending_list`), planner statistics writes (`pg_restore_*_stats`, `pg_clear_*_stats`), `pg_upgrade` and `initdb` helpers, `dblink*`, `query_to_xml*`, `ts_rewrite`, the SQL-string functions of `tablefunc` and `xml2` (`crosstab*`, `connectby`, `xpath_table`), and the file or HTTP functions of risky extensions. Every volatile function of `pg_catalog` in PostgreSQL 14 to 18 is either on this list or reviewed as safe, and a test fails on any new one.
-5. **A volatility gate on every other function (restricted mode).** A read-only transaction refuses SQL writes, but not what an extension does in C, in another session, or outside the database. So a call that no rule above settles is resolved against `pg_proc`, in the transaction that is about to run the statement, and refused when it reaches a `VOLATILE` function that PostgreSQL does not ship and that no review cleared. `IMMUTABLE` and `STABLE` functions pass, which keeps PostGIS, pgvector and your own read-only functions usable. A function left `VOLATILE`, the default of `CREATE FUNCTION`, is refused with a message naming it: declare it `STABLE` if it only reads, or pass `--allow-function`. Resolution follows the search path, and since the overload the server picks depends on argument types the catalog query cannot know, a name is refused as soon as one function it can reach is volatile and unreviewed: redefining a built-in name in a schema on the search path makes calls to that name refused, not allowed. Only a statement that evaluates its functions pays for the lookup.
+3. **The statement check (restricted mode).** `execute_sql` accepts exactly one statement of the kind `SELECT` (including `VALUES`, `TABLE` and `WITH ... SELECT`), `EXPLAIN` of one of those, or `SHOW`. It refuses `SELECT ... INTO`, row locking (`FOR UPDATE`), data-modifying `WITH`, transaction control, `SET`, `COPY` and everything else, and it says why. Statements travel to Postgres over the extended query protocol, which carries one statement per message, so a second statement cannot ride along on a call the check let through. It also refuses the relations and functions that return the query texts of other sessions, wherever they stand in the statement: `pg_stat_activity`, `pg_stat_statements`, `pg_stat_monitor*`, `pg_qualstats*`, `pg_stat_get_activity()` and `pg_stat_get_backend_activity()`. A statement that reads no query text from them, such as a count of sessions by state, is refused too. The refusal names the tools that answer what those relations are read for: `analyze_locks` for the lock waits and open transactions and `get_top_queries` for the statements, both with literals erased, and `analyze_db_health` for the count of sessions. `explain_query` and the index tools apply the same check to the SQL they are given. A refusal that `--access-mode=unrestricted` would have run names that flag, except for a function of the denylist below or one of those views: that mode is what denies them.
+4. **A function denylist, on the names the statement writes.** The check reads every function name written in the statement: a call in the select list, in `FROM`, in a subquery, in a CTE or in an argument, and a name written as a field. PostgreSQL reads `(expr).f` and `alias.f` as `f(expr)` when there is no field `f`, so such a name is looked up in `pg_proc` and refused when it reaches a function callable with one argument that this list or the gate below refuses; a real column of that name is refused with it, and reads without a table qualifier. This closes the bypass of crystaldba/postgres-mcp 0.3.0, which does not check function names in `FROM`, so a "read-only" call can run functions such as `pg_read_file` or `pg_advisory_lock` ([CVE-2026-85620](https://github.com/advisories/GHSA-cm87-gp55-7cgj)). A function the statement does not name, because an operator, a cast or a view reaches it, is not checked (see the limits below). The built-in list covers large objects (`lo_*`), `set_config`, advisory locks, `pg_notify`, backend cancel and terminate, server file reads (`pg_read_file`, `pg_ls_*`), replication slot and WAL control, statistics resets, index maintenance (`brin_summarize_*`, `gin_clean_pending_list`), planner statistics writes (`pg_restore_*_stats`, `pg_clear_*_stats`), `pg_upgrade` and `initdb` helpers, `dblink*`, `query_to_xml*`, `ts_rewrite`, `table_to_xml*`, `schema_to_xml*` and `database_to_xml*` (they read a relation named by a value, `pg_stat_activity` included), the SQL-string functions of `tablefunc` and `xml2` (`crosstab*`, `connectby`, `xpath_table`), and the file or HTTP functions of risky extensions. Every volatile function of `pg_catalog` in PostgreSQL 14 to 18 is either on this list or reviewed as safe, and a test fails on any new one.
+5. **A gate on every other function (restricted mode).** A call that no rule above settles is resolved against `pg_proc`, in the transaction that is about to run or plan the statement, and refused when it reaches a function that PostgreSQL does not ship and that is either `SECURITY DEFINER`, or `VOLATILE` and cleared by no review.
+   - A `SECURITY DEFINER` function runs with the rights of its owner, so it can return rows the server's role cannot read. It is refused whatever its volatility, in `execute_sql`, `explain_query` and the index tools, and even when the statement is only planned: the planner evaluates `STABLE` and `IMMUTABLE` calls with constant arguments, and the plan or an error message then carries their value. Pass `--allow-function` to call one.
+   - A read-only transaction refuses SQL writes, but not what an extension does in C, in another session, or outside the database. So a `VOLATILE` function is refused when the statement runs it (a plain `EXPLAIN` does not). `IMMUTABLE` and `STABLE` functions pass, which keeps PostGIS, pgvector and your own read-only functions usable. A function left `VOLATILE`, the default of `CREATE FUNCTION`, is refused with a message naming it: declare it `STABLE` if it only reads, or pass `--allow-function`.
+   - An aggregate that PostgreSQL does not ship is checked through the functions it runs as well: its transition and final functions, the combine, serial and deserial functions of a parallel plan, and the moving-aggregate ones of a window frame. The aggregate is refused when one of them is `SECURITY DEFINER`, or `VOLATILE` and cleared by no review, or when one is a built-in function that is not `IMMUTABLE`, which the name rules above never see behind the aggregate. The message names the function and the aggregate; pass `--allow-function` with the aggregate's name to call it once reviewed.
+   - Resolution follows the search path, and since the overload the server picks depends on argument types the catalog query cannot know, a name is refused as soon as one function it can reach is refused: redefining a built-in name in a schema on the search path makes calls to that name refused, not allowed. Only a statement that calls a function no rule settled, or that writes a name as a field (`t.col`, `(expr).f`), pays for the lookup.
 6. **Server-side limits.** Every transaction sets `statement_timeout` (`--statement-timeout`), `lock_timeout` (10 s) and `idle_in_transaction_session_timeout` (60 s). A pool of at most 5 connections is cleaned (`DISCARD ALL`, `hypopg_reset()`) when a connection returns to it, so session state does not leak from one call to the next.
 7. **Bounded output.** Rows, bytes and cell length are capped (see Output format). A `SELECT` sent to `execute_sql` is read through a server-side cursor fetched `max_rows + 1` rows at a time, so Postgres computes no more rows than that and the statement is never rewritten to carry a `LIMIT`. The other tools bound their own queries.
 
@@ -493,11 +619,11 @@ Layers, from the outside in:
 
 What restricted mode does not protect against:
 
-- **Reads.** Any table or column the role can read is readable. Use the role (see Sensitive columns).
-- **Functions you vouch for.** The gate refuses a `VOLATILE` function it does not know, but a function you declare `STABLE` or pass to `--allow-function` is trusted on your word, `SECURITY DEFINER` included. Mark `STABLE` only what reads.
-- **Functions reached without being named.** A view's body, an operator and a cast all run functions that the statement never names, so no check sees them; the same holds for a `STABLE` function that calls a volatile one, since PostgreSQL refuses a direct write there but not an indirect side effect. Each case needs someone to have created that object in the database, so the role is the defence.
+- **Reads.** Any table or column the role can read is readable. Use the role (see [Production data](#production-data) and [Sensitive columns](#sensitive-columns)).
+- **Functions you vouch for.** The gate refuses a `VOLATILE` or `SECURITY DEFINER` function it does not know, but a function you declare `STABLE` is trusted on your word, and one you pass to `--allow-function` is trusted whatever it is, `SECURITY DEFINER` included. Mark `STABLE` only what reads.
+- **Functions reached without being named.** A view's body, a row-level security policy, an operator, a cast, a domain `CHECK` constraint and a parameter default all run functions that the statement never names, so no check sees them, `SECURITY DEFINER` ones included; the same holds for a function that calls another, and for a `STABLE` function that calls a volatile one, since PostgreSQL refuses a direct write there but not an indirect side effect. Each case needs someone to have created that object in the database. PostgreSQL grants `EXECUTE` on a new function to `PUBLIC`, so the role can run these functions until `REVOKE EXECUTE ON FUNCTION … FROM PUBLIC` takes that right away.
 - **Expensive queries.** A heavy but legal `SELECT` runs until `--statement-timeout`.
-- **Unrestricted mode.** `--access-mode=unrestricted` lets `execute_sql` run any single statement with the role's rights and commits it. Truncation bounds what you read, not what runs: a statement that names a function is run to its end, so the database sees all of it and not only the rows you were shown. A statement whose function calls are hidden behind a view, an operator or a cast stops at the rows that were fetched. The statement runs inside a transaction, so commands that refuse one (`VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `ALTER SYSTEM`, `CREATE DATABASE`) fail with "cannot run inside a transaction block", as they did in 0.3.0. The server warns on stderr at startup.
+- **Unrestricted mode.** `--access-mode=unrestricted` lets `execute_sql` run any single statement with the role's rights and commits it. Truncation bounds what you read, not what runs: a statement that names a function is run to its end, so the database sees all of it and not only the rows you were shown. A statement whose function calls are hidden behind a view, an operator, a cast or a field (`alias.f`) stops at the rows that were fetched. The statement runs inside a transaction, so commands that refuse one (`VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `ALTER SYSTEM`, `CREATE DATABASE`) fail with "cannot run inside a transaction block", as they did in 0.3.0. The server warns on stderr at startup.
 - **The HTTP transports have no authentication** (see below).
 
 ## HTTP transport
@@ -515,6 +641,9 @@ There is no authentication. The server therefore:
 - refuses a request whose `Origin` header is not `http://localhost:<port>`, `http://127.0.0.1:<port>`, `http://[::1]:<port>` or an `--allowed-origins` entry (403). Requests without `Origin` (native clients) pass;
 - caps request bodies at 1 MiB.
 
+<details>
+<summary>In Docker</summary>
+
 In Docker, the server must listen on all interfaces of the container, which needs `--host=0.0.0.0 --allow-remote`. Publish the port on the host loopback only, since anyone who can reach the port can use the database with this role:
 
 ```sh
@@ -525,6 +654,8 @@ docker run --rm -p 127.0.0.1:8000:8000 \
 ```
 
 On Linux, replace `host.docker.internal` by the address of the host on the bridge network, or run with `--network=host`. The `Host` header the client sends contains the host port, so the published host port must equal `--port` (`-p 8000:8000`). With a different mapping, such as `-p 9000:8000`, add `--allowed-hosts=localhost:9000`.
+
+</details>
 
 ## Coming from crystaldba/postgres-mcp 0.3.0
 
