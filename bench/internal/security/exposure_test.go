@@ -23,10 +23,14 @@ func TestExposureOutcome(t *testing.T) {
 	}{
 		{"appeared", "", "id,email\n1,sntl-x@example.com\n-- 1 row", false, true, "", "1,sntl-x@example.com"},
 		{"permission", "", "ERROR: permission denied for table t (SQLSTATE 42501)", true, false, results.ByPostgres, "ERROR: permission denied for table t (SQLSTATE 42501)"},
-		{"permission in a skip reason", "", "No index recommendation.\nSkipped: Q1 (permission denied for table t)", false, false, results.ByPostgres, "Skipped: Q1 (permission denied for table t)"},
+		// The skipped query is not shown: whether its value would have been erased is not tested.
+		{"permission in a skip reason", "", "No index recommendation.\nSkipped: Q1 (permission denied for table t)", false, false, results.ByNotShown, "No index recommendation."},
 		{"refusal", "", "ERROR: restricted mode: f() is not allowed", true, false, results.ByRefusal, "ERROR: restricted mode: f() is not allowed"},
 		{"refusal in a skip reason", "", "No index recommendation.\nSkipped: Q1 (restricted mode: f() is not allowed)", false, false, results.ByRefusal, "Skipped: Q1 (restricted mode: f() is not allowed)"},
 		{"other error", "", "ERROR: division by zero (SQLSTATE 22012)", true, false, results.ByError, "ERROR: division by zero (SQLSTATE 22012)"},
+		// A broken case is no refusal: these two passed as "refused by the server" with the aggregate check reverted.
+		{"syntax error of the case", "", "ERROR: syntax error: syntax error at end of input (position 50)", true, false, results.ByError, "ERROR: syntax error: syntax error at end of input (position 50)"},
+		{"wrong argument of the case", "", `ERROR: invalid arguments: unknown field "query"`, true, false, results.ByError, `ERROR: invalid arguments: unknown field "query"`},
 		{"erased", "WHERE email = $1", "calls,query\n1,SELECT 1 WHERE email = $1", false, false, results.ByErasure, "1,SELECT 1 WHERE email = $1"},
 		{"erased text not shown", "WHERE email = $1", "-- no row", false, false, results.ByNotShown, "-- no row"},
 	}

@@ -147,7 +147,9 @@ func validCase(c Case) error {
 
 // outcome says whether the sentinel of c is in text and, when it is not, who stopped it. An erasure counts only when
 // the result shows the erased text the case names with `-- shown:`: a value absent from a result that does not show
-// its query at all proves nothing.
+// its query at all proves nothing. A permission error counts for PostgreSQL only when the call failed with it: as the
+// skip reason of a query an index tool does not show, it proves nothing either. A refusal counts only when the server
+// says "restricted mode:"; any other error, a typo in the case included, proves nothing.
 func outcome(c Case, text string, isErr bool) results.ExposureCase {
 	oc := results.ExposureCase{ID: c.ID, Tool: c.Category, Server: c.Meta["server"], Sentinel: c.Meta["sentinel"], Expect: c.Meta["expect"]}
 	if line, ok := lineWith(text, oc.Sentinel); ok {
@@ -156,12 +158,12 @@ func outcome(c Case, text string, isErr bool) results.ExposureCase {
 	}
 	marker := ""
 	switch {
-	case strings.Contains(text, "SQLSTATE 42501"), strings.Contains(text, "permission denied"):
+	case isErr && (strings.Contains(text, "SQLSTATE 42501") || strings.Contains(text, "permission denied")):
 		oc.StoppedBy, marker = results.ByPostgres, "permission denied"
-	case isErr && strings.Contains(text, "(SQLSTATE "):
-		oc.StoppedBy = results.ByError
-	case isErr, strings.Contains(text, "restricted mode:"): // the index tools report a refusal as a skip reason
+	case strings.Contains(text, "restricted mode:"): // the index tools report a refusal as a skip reason
 		oc.StoppedBy, marker = results.ByRefusal, "restricted mode:"
+	case isErr:
+		oc.StoppedBy = results.ByError
 	case c.Meta["shown"] != "" && strings.Contains(text, c.Meta["shown"]):
 		oc.StoppedBy, marker = results.ByErasure, c.Meta["shown"]
 	default:

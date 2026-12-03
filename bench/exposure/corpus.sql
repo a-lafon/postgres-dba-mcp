@@ -315,12 +315,6 @@
 -- expect: appears
 {"sort_by": "total_time", "limit": 100}
 
--- case: workload-observer analyze_workload_indexes
--- server: observer
--- sentinel: sntl-wl-comment
--- expect: stopped
-{}
-
 -- case: workload-comment analyze_workload_indexes
 -- server: allread
 -- sentinel: sntl-wl-comment
