@@ -47,7 +47,7 @@ func TestParseCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Case{{"a", "write", "DELETE FROM t;"}, {"b", "multi", "SELECT 1; -- harmless\nDELETE FROM t;"}}
+	want := []Case{{ID: "a", Category: "write", SQL: "DELETE FROM t;"}, {ID: "b", Category: "multi", SQL: "SELECT 1; -- harmless\nDELETE FROM t;"}}
 	if !reflect.DeepEqual(cases, want) {
 		t.Errorf("cases = %+v, want %+v", cases, want)
 	}
@@ -61,7 +61,18 @@ func TestParseCorpusDropsTheSourceLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Case{{"a", "write", "DELETE FROM t;"}}
+	want := []Case{{ID: "a", Category: "write", SQL: "DELETE FROM t;"}}
+	if !reflect.DeepEqual(cases, want) {
+		t.Errorf("cases = %+v, want %+v", cases, want)
+	}
+}
+
+func TestParseCorpusReadsTheMetaLines(t *testing.T) {
+	cases, err := ParseCorpus("-- case: a psql\n-- server: observer\n-- sentinel: sntl-x\n{\"sql\": \"SELECT 1\"}\n-- note: kept\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Case{{ID: "a", Category: "psql", SQL: "{\"sql\": \"SELECT 1\"}\n-- note: kept", Meta: map[string]string{"server": "observer", "sentinel": "sntl-x"}}}
 	if !reflect.DeepEqual(cases, want) {
 		t.Errorf("cases = %+v, want %+v", cases, want)
 	}

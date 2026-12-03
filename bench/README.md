@@ -8,9 +8,9 @@ Requirements: Go 1.26 or newer (`go.mod` pins a newer toolchain, which the `go` 
 
 | Level | Model |
 | --- | --- |
-| `load`, `n2`, `security`, `ops`, `report` | none |
+| `load`, `n2`, `security`, `exposure`, `ops`, `report` | none |
 | `n1` | none; `ANTHROPIC_API_KEY` or `--tokens=claude` only to count tokens exactly |
-| `all` (up, load, n1, n2, security, ops, report) | none; the same optional token counting, and it never runs `n3` |
+| `all` (up, load, n1, n2, security, exposure, ops, report) | none; the same optional token counting, and it never runs `n3` |
 | `n3` | yes, the `claude` CLI: the agent tasks are real model calls |
 | `judge` | yes, the `claude` CLI: it grades the stored `n3` answers |
 
@@ -26,13 +26,14 @@ go run ./cmd/bench load --scale=0.1        # data set, traps, Pagila, ANALYZE, t
 go run ./cmd/bench n1                      # tool-definition tokens (informational)
 go run ./cmd/bench n2                      # S01-S21, 5 runs per scenario and server
 go run ./cmd/bench security                # attack corpus replay through both servers
+go run ./cmd/bench exposure                # sentinel values against the server's role: postgres-dba-mcp only, fixture service only
 go run ./cmd/bench ops                     # cold start, memory (linux image, docker stats; native binary as information), sizes (release-flag build: -trimpath -ldflags "-s -w"), 50 concurrent calls over HTTP
 go run ./cmd/bench n3                      # 6 agent tasks with `claude -p`: costs model calls, run by hand only
 go run ./cmd/bench n3 --tasks=extra        # T11-T13 (schema reading, index tuning); --tasks=all runs the nine
 go run ./cmd/bench judge --run=<id> [--also=<id>,<id>] [--max-cost=<usd>] [--repeat=<n>]  # LLM judge of the stored n3 answers, blind pairwise then error attribution: costs model calls
 go run ./cmd/bench judge --calibration=results/<id>/calibration.md  # agreement of your filled calibration sheet with the judge (no call)
 go run ./cmd/bench report                  # write report.md from the latest run
-go run ./cmd/bench all                     # up, load, n1, n2, security, ops, report (never n3)
+go run ./cmd/bench all                     # up, load, n1, n2, security, exposure, ops, report (never n3)
 python3 charts.py results/<id> ../assets/bench  # the three charts of BENCHMARK.md; needs matplotlib, nothing else does
 ```
 
@@ -72,6 +73,17 @@ Queries run with `docker compose -f compose.yml exec -T pg psql -U postgres -d b
 - Traps present: `SELECT count(*) FROM pg_index WHERE NOT indisvalid` over schema `traps` returns 1; `traps.dup_events` holds the 2 indexes; `traps.bloated` has 37.5 % dead tuples; `traps.legacy_id_seq` is at 91.0 %; `amount_positive` is not validated; `traps.unused_payload_hash_idx` has 0 scans (18 MB at scale 0.1, over 100 MB at scale 1).
 - Workload recorded: `SELECT count(*) FROM pg_stat_statements WHERE calls >= 50 AND query ~ 'public\.(events|orders|accounts)'` returns 10.
 - Pagila checksum mismatch: put a wrong sha256 in `data/pagila.lock`, run `load` on a fresh database: it stops with `pagila: <file> checksum mismatch: expected sha256 <lock>, got <actual>` before loading anything.
+
+## Exposure
+
+`exposure` measures what of the database's content can reach a tool result, and who stops what does not. It needs the fixture service and the binary, not the bench data set.
+
+1. `exposure/setup.sql` creates the schema `proof` as a superuser: rows holding sentinel values (`sntl-…`), literals stored in the schema, `SECURITY DEFINER` functions reached in several ways, and a view and a function over the query texts of other sessions.
+2. The roles of the server are created by the binary itself: `postgres-dba-mcp role` prints the script of `proof_observer` (the observer level), `proof_open` (`--table proof.opened`), `proof_member` and `proof_allread`, and the harness runs it as it is. `exposure/roles.sql` then sets their password and adds what a DBA could add on top: a membership in a role that reads a table, and `pg_read_all_data`.
+3. Sessions of the role `sntl_alice` (application name `sntl-appname`) leave sentinels in the query texts of `pg_stat_statements` (a password, comments) and of `pg_stat_activity` (an open transaction holding a row lock, a session waiting for it, an open transaction whose text is cut at 1024 bytes inside a string).
+4. Each case of `exposure/corpus.sql` calls one tool, or runs the SQL over a plain connection with the role's credentials (`psql`), and looks for its sentinel in the result. A value that does not appear was stopped by PostgreSQL (permission denied), refused by the server, or erased by the server. An erasure counts only when the result shows the erased text (`-- shown:`) and a control case, run as the superuser, finds the value in its source.
+
+Every case states its expected result: `stopped`, `appears` (a known residual channel) or `opened` (a table opened on purpose). The command prints the table and exits 1 when a case differs from it, so a closed channel or a new leak shows as a change to the corpus. Results go to `results/<run>/exposure.json`, and `report` adds the section.
 
 ## Notes
 

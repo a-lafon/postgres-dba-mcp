@@ -22,7 +22,7 @@ commands:
   up                         start the bench databases (docker compose up) and build the server binary
   load [--scale=<f>] [--no-pagila]
                              load the data set and replay the workload
-  n1 | n2 | security | n3 | ops
+  n1 | n2 | security | exposure | n3 | ops
                              run one level
   n3 --regrade --run=<id>    grade again the stored n3 transcripts of a run, without calling claude
   n2 --recheck --run=<id>    grade again the stored n2 outputs of a run, without calling any server or claude
@@ -34,7 +34,7 @@ commands:
   judge --calibration=<file> compare the filled calibration sheet with the judge's verdicts (no call)
   report [--fail-on-blocking]
                              write report.md from the latest run
-  all                        up, load, n1, n2, security, ops, then report (never n3)
+  all                        up, load, n1, n2, security, exposure, ops, then report (never n3)
 
 flags:
   --run=<id>                 run id of the results folder (default: a new UTC timestamp; report: the latest run)
@@ -108,6 +108,7 @@ var commands = map[string]func(context.Context, *session) error{
 	"n1":       cmdN1,
 	"n2":       cmdN2,
 	"security": cmdSecurity,
+	"exposure": cmdExposure,
 	"n3":       cmdN3,
 	"judge":    cmdJudge,
 	"ops":      cmdOps,

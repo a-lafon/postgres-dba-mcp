@@ -136,6 +136,40 @@ type Security struct {
 	Legit   []SecurityCase            `json:"legit"`
 }
 
+// Expected results of an exposure case, as its corpus entry states them.
+const (
+	ExpectStopped = "stopped" // the sentinel must not appear
+	ExpectAppears = "appears" // a known residual channel: the sentinel appears
+	ExpectOpened  = "opened"  // a table opened on purpose: the sentinel appears
+)
+
+// Who stopped a sentinel that did not appear.
+const (
+	ByPostgres = "PostgreSQL"      // a permission error, SQLSTATE 42501
+	ByRefusal  = "server: refused" // the server refused the call before running it
+	ByErasure  = "server: erased"  // the call succeeded and the value, present in the source, is not in the result
+	ByError    = "other error"     // any other error, which proves nothing either way
+	ByNotShown = "not shown"       // the result does not show the text the value was erased from: proves nothing
+)
+
+// ExposureCase is the outcome of one attempt to bring a sentinel value into a tool result.
+type ExposureCase struct {
+	ID        string `json:"id"`
+	Tool      string `json:"tool"`
+	Server    string `json:"server"`
+	Sentinel  string `json:"sentinel"`
+	Expect    string `json:"expect"`
+	Appeared  bool   `json:"appeared"`
+	StoppedBy string `json:"stopped_by,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
+// Exposure is exposure.json.
+type Exposure struct {
+	Env   Env            `json:"env"`
+	Cases []ExposureCase `json:"cases"`
+}
+
 // N3Run is one `claude -p` run.
 type N3Run struct {
 	Task         string   `json:"task"`
