@@ -51,7 +51,7 @@ Statements are still limited to one per call in that mode (see the first table).
 
 ## New flags
 
-These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`, `--max-bytes`, `--max-cell`, `--max-cell-limit`, `--statement-timeout`, `--allow-function`, `--deny-function`, `--require-observer`, `--host`, `--port`, `--allow-remote`, `--allowed-hosts`, `--allowed-origins`, and `--version`. The flags `--access-mode`, `--transport`, `--sse-host` and `--sse-port` and the positional URI are kept (`DATABASE_URI` still wins over the argument).
+These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`, `--max-bytes`, `--max-cell`, `--max-cell-limit`, `--statement-timeout`, `--allow-function`, `--deny-function`, `--require-observer`, `--host`, `--port`, `--allow-remote`, `--allowed-hosts`, `--allowed-origins`, and `--version`. The flags `--access-mode`, `--transport`, `--sse-host` and `--sse-port` and the positional URI are kept (when both are given and differ, the server now refuses to start, where `DATABASE_URI` used to win).
 
 ## execute_sql
 

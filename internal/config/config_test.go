@@ -19,6 +19,8 @@ func TestParseErrors(t *testing.T) {
 		want string
 	}{
 		{"no URI", nil, nil, "no database URI: pass it as an argument or set DATABASE_URI"},
+		{"environment and another argument", []string{"postgres://b:secret@h2/db2"}, map[string]string{"DATABASE_URI": "postgres://a@h1/db1"},
+			"DATABASE_URI and the URI argument differ: keep one of them"},
 		{"function pattern", []string{"--deny-function=a.b.c", "postgres://u@h/db"}, nil, `--deny-function: invalid pattern "a.b.c"`},
 		{"bad glob", []string{"--allow-function=[", "postgres://u@h/db"}, nil, `--allow-function: invalid pattern "["`},
 		{"empty part", []string{"--allow-function=a.", "postgres://u@h/db"}, nil, `--allow-function: invalid pattern "a."`},
@@ -93,7 +95,7 @@ func TestParseOK(t *testing.T) {
 		env   map[string]string
 		check func(t *testing.T, c *Config)
 	}{
-		{"environment wins", []string{"postgres://b@h2/db2"}, map[string]string{"DATABASE_URI": "postgres://a@h1/db1"},
+		{"environment and the same argument", []string{"postgres://a@h1/db1"}, map[string]string{"DATABASE_URI": "postgres://a@h1/db1"},
 			func(t *testing.T, c *Config) {
 				if c.Redacted() != "a@h1:5432/db1" {
 					t.Errorf("Redacted() = %q", c.Redacted())

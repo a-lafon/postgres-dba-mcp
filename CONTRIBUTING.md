@@ -28,6 +28,8 @@ docker compose down -v                     # stop the fixture
 go test -parallel 4 -run '^FuzzSafeSQL$' -fuzz '^FuzzSafeSQL$' -fuzztime 40m ./internal/safesql   # see below
 ```
 
+`scripts/setup-clients.sh` checks `setup` against the real Gemini CLI, Copilot CLI and Cursor CLI in Docker, without an account and without a host port; CI does not run it, since it installs their latest releases. Run it after a change to `internal/setup` or a new release of one of them.
+
 CI runs the same commands; `go.mod` pins the Go toolchain, so a stdlib fix means bumping its `toolchain` line. Integration tests read the connection strings of the fixture from `internal/testpg`; they fail, not skip, when the fixture is down.
 
 ## Fuzzing
@@ -90,7 +92,7 @@ One line per package under `cmd/` and `internal/`. `cmd/postgres-dba-mcp/docs_te
 | `internal/query` | The `execute_sql` tool: one statement per call, checked in restricted mode and passed through the function gate, read through a server-side cursor. |
 | `internal/safesql` | The SQL check behind restricted mode: parse, statement kinds, function denylist and policy, classification. It needs no database, except `Gate`, which resolves the undecided function calls against `pg_proc`. |
 | `internal/schema` | The schema tools `list_schemas`, `list_objects` and `get_object_details`. |
-| `internal/setup` | The `setup` subcommand: checks the URI and the role, stores the password in the pgpass file, registers the server with Claude Code and Codex through their own CLI, and copies the skills of `skills/`. |
+| `internal/setup` | The `setup` subcommand: checks the URI and the role, stores the password in the pgpass file, registers the server with Claude Code, Codex, Copilot CLI and Gemini CLI through their own CLI (or prints the entry with `--print`), and copies the skills of `skills/`. |
 | `internal/role` | The `role` subcommand: prints the SQL script of the server's role, observer or with whole tables opened. It never connects. |
 | `internal/server` | The MCP plumbing shared by every tool: the registry, argument decoding, error conversion, annotations and the per-call log line. |
 | `internal/stats` | The tools reading server statistics, such as `get_top_queries`. |

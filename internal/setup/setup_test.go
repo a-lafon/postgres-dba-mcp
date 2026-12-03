@@ -29,7 +29,7 @@ func TestParseArgs(t *testing.T) {
 	if o.dsn != "postgres://u@h/d" || len(o.clients) != 1 || o.clients[0] != "codex" || !o.noSkills || o.name != "prod" {
 		t.Errorf("got %+v", o)
 	}
-	for _, bad := range [][]string{{"--client", "cursor"}, {"--name", "a b"}, {"a", "b"}, {"--nope"}} {
+	for _, bad := range [][]string{{"--client", "cursor"}, {"--name", "a b"}, {"a", "b"}, {"--nope"}, {"--print", "--client", "codex"}} {
 		if _, err := parseArgs(bad); err == nil {
 			t.Errorf("%v: no error", bad)
 		}
@@ -230,6 +230,42 @@ func TestServerCommand(t *testing.T) {
 	}
 }
 
+func TestPrintEntry(t *testing.T) {
+	for _, c := range []struct {
+		version, ref  string
+		plain, skills bool
+	}{{"0.5.0", "v0.5.0", false, true}, {"dev", "main", true, true}, {"v0.5.1-0.20261201-abcdef", "main", false, false}} {
+		var out bytes.Buffer
+		s := &session{opts: options{name: "prod"}, version: c.version, out: &out}
+		env := map[string]string{"DATABASE_URI": "postgres://u@h/d?sslmode=require"}
+		if err := s.printEntry(env, []string{"/bin/pg"}, c.plain, c.skills); err != nil {
+			t.Fatal(err)
+		}
+		text := out.String()
+		start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
+		var got struct {
+			MCPServers map[string]struct {
+				Command string            `json:"command"`
+				Args    []string          `json:"args"`
+				Env     map[string]string `json:"env"`
+			} `json:"mcpServers"`
+		}
+		if start < 0 || json.Unmarshal([]byte(text[start:end+1]), &got) != nil {
+			t.Fatalf("no entry:\n%s", text)
+		}
+		e, ok := got.MCPServers["prod"]
+		if !ok || e.Command != "/bin/pg" || e.Args == nil || len(e.Args) != 0 || e.Env["DATABASE_URI"] != env["DATABASE_URI"] {
+			t.Errorf("entry %+v", got)
+		}
+		if strings.Contains(text, "plain text") != c.plain {
+			t.Errorf("%s: plain-text warning:\n%s", c.version, text)
+		}
+		if strings.Contains(text, "/tree/"+c.ref+"/skills") != c.skills {
+			t.Errorf("%s: skills line:\n%s", c.version, text)
+		}
+	}
+}
+
 // fakeCLI puts a script named cli on the PATH that logs its arguments to <dir>/<cli>.log, and runs body (shell) to
 // decide its exit code.
 func fakeCLI(t *testing.T, cli, body string) string {
@@ -258,6 +294,127 @@ func TestRegisterCodexArguments(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, "codex.log"))
 	if want := "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/d --env PGPASSFILE=/p -- npx -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
 		t.Errorf("got %q, want %q", b, want)
+	}
+}
+
+// copilotHome writes an mcp-config.json that holds entry under name pg, or no entry when it is empty.
+func copilotHome(t *testing.T, entry string) func(string) string {
+	t.Helper()
+	home := t.TempDir()
+	servers := "{}"
+	if entry != "" {
+		servers = `{"pg":` + entry + `}`
+	}
+	if err := os.WriteFile(filepath.Join(home, "mcp-config.json"), []byte(`{"mcpServers":`+servers+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func(k string) string {
+		if k == "COPILOT_HOME" {
+			return home
+		}
+		return ""
+	}
+}
+
+func TestRegisterCopilot(t *testing.T) {
+	old := `{"type":"local","command":"/old","args":["-o"],"env":{"DATABASE_URI":"postgres://u@h/old"},"tools":["*"]}`
+	env := map[string]string{"DATABASE_URI": "postgres://u@h/d?a=1&b=2"}
+	t.Run("new entry, no remove", func(t *testing.T) {
+		dir := fakeCLI(t, "copilot", "exit 0")
+		if err := registerCopilot(context.Background(), copilotHome(t, ""), "pg", env, []string{"/new", "-x"}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "copilot.log"))
+		if want := "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/d?a=1&b=2 -- /new -x\n"; string(b) != want {
+			t.Errorf("got %q, want %q", b, want)
+		}
+	})
+	t.Run("existing entry replaced", func(t *testing.T) {
+		dir := fakeCLI(t, "copilot", "exit 0")
+		if err := registerCopilot(context.Background(), copilotHome(t, old), "pg", env, []string{"/new"}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "copilot.log"))
+		if !strings.HasPrefix(string(b), "ARGS mcp remove pg\nARGS mcp add pg ") || strings.Contains(string(b), "/old") {
+			t.Errorf("log:\n%s", b)
+		}
+	})
+	t.Run("refused add puts the old entry back", func(t *testing.T) {
+		dir := fakeCLI(t, "copilot", `case "$*" in *add*/new*) echo refused; exit 1;; esac; exit 0`)
+		err := registerCopilot(context.Background(), copilotHome(t, old), "pg", env, []string{"/new"})
+		if err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), `previous entry "pg" is unchanged`) {
+			t.Fatalf("error %v", err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "copilot.log"))
+		if !strings.HasSuffix(string(b), "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/old -- /old -o\n") {
+			t.Errorf("the old entry was not added back:\n%s", b)
+		}
+	})
+}
+
+func TestRegisterGeminiArguments(t *testing.T) {
+	dir := fakeCLI(t, "gemini", "exit 0")
+	env := map[string]string{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/p"}
+	if err := registerGemini(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
+	if want := "ARGS mcp add -s user --env=DATABASE_URI=postgres://u@h/d --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
+		t.Errorf("got %q, want %q", b, want)
+	}
+}
+
+// gemini would store postgres://u@h/d?sslmode for this URI in the environment: it goes last in the arguments
+// instead, unless it holds a password, and any other value with "=" is refused before gemini runs.
+func TestRegisterGeminiURIWithEqualsSign(t *testing.T) {
+	for _, uri := range []string{"postgres://u@h/d?sslmode=require&application_name=x", "postgres://h/d?sslmode=require"} {
+		dir := fakeCLI(t, "gemini", "exit 0")
+		if err := registerGemini(context.Background(), nil, "pg", map[string]string{"DATABASE_URI": uri, "PGPASSFILE": "/p"}, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
+		if want := "ARGS mcp add -s user --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0 " + uri + "\n"; string(b) != want {
+			t.Errorf("got %q, want %q", b, want)
+		}
+	}
+	for _, env := range []map[string]string{
+		{"DATABASE_URI": "postgres://u:secret@h/d?sslmode=require"},
+		{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/a=b/pgpass"},
+	} {
+		dir := fakeCLI(t, "gemini", "exit 0")
+		err := registerGemini(context.Background(), nil, "pg", env, []string{"/bin/pg"})
+		if err == nil || !strings.Contains(err.Error(), "--print") || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%v: error %v", env, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "gemini.log")); err == nil {
+			t.Errorf("%v: gemini was run", env)
+		}
+	}
+}
+
+func TestSkillsDir(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, c := range []struct{ client, env, want string }{
+		{"codex", "/x", "/x/skills"},
+		{"codex", "", filepath.Join(home, ".codex", "skills")},
+		{"copilot", "/x", "/x/skills"},
+		{"copilot", "", filepath.Join(home, ".copilot", "skills")},
+		{"gemini", "/x", "/x/.gemini/skills"}, // GEMINI_CLI_HOME stands for ~
+		{"gemini", "", filepath.Join(home, ".gemini", "skills")},
+	} {
+		cl := findClient(c.client)
+		got, err := cl.skillsDir(func(k string) string {
+			if k == cl.homeEnv {
+				return c.env
+			}
+			return ""
+		})
+		if err != nil || got != filepath.FromSlash(c.want) {
+			t.Errorf("%s %q: got %s %v, want %s", c.client, c.env, got, err, c.want)
+		}
 	}
 }
 
