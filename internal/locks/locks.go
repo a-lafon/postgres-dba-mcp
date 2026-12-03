@@ -21,9 +21,13 @@ import (
 //go:embed locks.sql
 var locksSQL string
 
+//go:embed transactions.sql
+var transactionsSQL string
+
 const toolDescription = "Reports the lock waits in progress: which sessions are blocked, which sessions block them, " +
-	"through how many hops, on which lock and for how long. Read-only diagnosis of a single snapshot: it never " +
-	"cancels or terminates anything."
+	"through how many hops, on which lock and for how long, then the open transactions of the database, oldest " +
+	"first, with literals and comments erased from their queries. Read-only diagnosis of a single snapshot: it " +
+	"never cancels or terminates anything."
 
 const inputSchema = `{"type":"object","properties":{}}`
 
@@ -53,13 +57,21 @@ type chain struct {
 	waiting   int // distinct sessions waiting behind the root
 }
 
+// session is a session of the current database with an open transaction. A nil pointer is a NULL column.
+type session struct {
+	pid                                                    int32
+	user, application, state, txAge, queryAge, wait, query *string
+}
+
 // snapshot is the computed result of one call.
 type snapshot struct {
-	rows     []row
-	chains   []chain
-	hasStats bool
-	role     string
-	elapsed  time.Duration
+	rows           []row
+	chains         []chain
+	sessions       []session // open transactions, oldest first
+	hiddenSessions int       // sessions of other roles whose transaction the role may not read
+	hasStats       bool
+	role           string
+	elapsed        time.Duration
 }
 
 // read runs the snapshot statement and resolves the chains. Rows come back ordered by wait duration, longest
@@ -86,7 +98,11 @@ func read(ctx context.Context, run readOnlyRunner) (snapshot, error) {
 			}
 			s.rows = append(s.rows, r)
 		}
-		return rs.Err()
+		if err := rs.Err(); err != nil {
+			return err
+		}
+		rs.Close()
+		return readSessions(ctx, tx, &s)
 	})
 	if err != nil {
 		return snapshot{}, fmt.Errorf("analyze locks: %w", err)
@@ -95,6 +111,35 @@ func read(ctx context.Context, run readOnlyRunner) (snapshot, error) {
 	s.chains = buildChains(s.rows)
 	s.elapsed = time.Since(start)
 	return s, nil
+}
+
+// readSessions reads the open transactions of the current database into s, in the transaction of the lock
+// snapshot: pg_stat_activity is read once per transaction, so both parts show the same moment.
+func readSessions(ctx context.Context, tx pgx.Tx, s *snapshot) error {
+	s.sessions, s.hiddenSessions = nil, 0
+	rs, err := tx.Query(ctx, transactionsSQL)
+	if err != nil {
+		return err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var x session
+		var hidden bool
+		if err := rs.Scan(&x.pid, &x.user, &x.application, &x.state, &x.txAge, &x.queryAge, &x.wait, &x.query,
+			&hidden, &s.role); err != nil {
+			return err
+		}
+		if hidden {
+			s.hiddenSessions++
+			continue
+		}
+		if x.query != nil {
+			q := safesql.EraseLiterals(*x.query)
+			x.query = &q
+		}
+		s.sessions = append(s.sessions, x)
+	}
+	return rs.Err()
 }
 
 // resolveRoots fills each row's rootPID by following the blocking chain to a session that is not itself

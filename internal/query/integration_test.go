@@ -120,6 +120,18 @@ func TestRestrictedExecution(t *testing.T) {
 			t.Errorf("got %v %q", isErr, text)
 		}
 	})
+	t.Run("activity views refused without the unrestricted hint", func(t *testing.T) {
+		for sql, want := range map[string]string{
+			"SELECT pid, query FROM pg_stat_activity":                             "ERROR: restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, analyze_db_health counts the sessions",
+			"SELECT query FROM pg_stat_statements":                                "ERROR: restricted mode: pg_stat_statements is not allowed, since query texts carry the values of other sessions; get_top_queries shows them with literals and comments erased",
+			"EXPLAIN SELECT * FROM pg_stat_get_activity(NULL)":                    "ERROR: restricted mode: pg_stat_get_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, analyze_db_health counts the sessions",
+			"SELECT pg_stat_get_backend_activity(s) FROM generate_series(1, 3) s": "ERROR: restricted mode: pg_stat_get_backend_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, analyze_db_health counts the sessions",
+		} {
+			if text, isErr := c.exec(t, sql); !isErr || text != want {
+				t.Errorf("%s: got %v %q", sql, isErr, text)
+			}
+		}
+	})
 	t.Run("allowed function by configuration", func(t *testing.T) {
 		c := newClient(t, testpg.RO(t), "--allow-function=pg_terminate_backend")
 		c.ok(t, "SELECT pg_terminate_backend(0)")

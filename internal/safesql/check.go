@@ -60,9 +60,72 @@ func (e *DeniedFuncError) Error() string {
 	return fmt.Sprintf("restricted mode: function %s() is not allowed", e.Func)
 }
 
+// ActivityError is the refusal of a relation or function that returns the
+// query texts of other sessions. Like DeniedFuncError, unrestricted mode is
+// what lifts it, so no caller should suggest that mode.
+type ActivityError struct{ Name, Hint string }
+
+func (e *ActivityError) Error() string {
+	return fmt.Sprintf("restricted mode: %s is not allowed, since query texts carry the values of other sessions; %s",
+		e.Name, e.Hint)
+}
+
+// The tools that answer what a refused relation is read for. A count of sessions by state reads no query
+// text, but telling it from a read of query in the parse tree is the analysis that missed field notation.
+const (
+	sessionsHint = "analyze_locks shows the lock waits and open transactions with literals and comments erased " +
+		"from their queries, analyze_db_health counts the sessions"
+	statementsHint = "get_top_queries shows them with literals and comments erased"
+)
+
+// activity maps the relations and functions that return other sessions' query texts, as path.Match
+// patterns of a lowercase name in any schema, to the tools that answer what they are read for. The views
+// and functions of pg_stat_statements, pg_stat_monitor and pg_qualstats share their names.
+var activity = []struct{ pattern, hint string }{
+	{"pg_stat_activity", sessionsHint},
+	{"pg_stat_get_activity", sessionsHint},
+	{"pg_stat_get_backend_activity", sessionsHint},
+	{"pg_stat_statements", statementsHint},
+	{"pg_stat_monitor*", statementsHint},
+	{"pg_qualstats*", statementsHint},
+}
+
+// activityRef returns the refusal of the first relation or function call under n that activity names.
+func activityRef(n any) error {
+	var found *ActivityError
+	walk(n, func(key string, body map[string]any) {
+		if found != nil {
+			return
+		}
+		var name string
+		switch key {
+		case "RangeVar":
+			name = str(body["relname"])
+		case "FuncCall":
+			names, _ := body["funcname"].([]any)
+			if len(names) > 0 {
+				_, s := node(names[len(names)-1])
+				name = str(s["sval"])
+			}
+		default:
+			return
+		}
+		for _, a := range activity {
+			if match(a.pattern, strings.ToLower(name)) {
+				found = &ActivityError{Name: name, Hint: a.hint}
+				return
+			}
+		}
+	})
+	if found == nil {
+		return nil
+	}
+	return found
+}
+
 // Check accepts sql only when it is exactly one SELECT-like statement (see
-// the sql-safety spec) whose every function call p allows. The error text is
-// the message returned to the client.
+// the sql-safety spec) whose every function call p allows and that reads no
+// other session's query text. The error text is the message returned to the client.
 func Check(sql string, p *Policy) (Statement, error) {
 	if p == nil {
 		return Statement{}, errors.New("safesql: nil policy")
@@ -112,6 +175,9 @@ func Check(sql string, p *Policy) (Statement, error) {
 				st.Unresolved = append(st.Unresolved, FuncRef{Schema: c.rawSchema, Name: c.rawName, Full: c.full})
 			}
 		}
+	}
+	if err := activityRef(stmts[0]); err != nil {
+		return Statement{}, err
 	}
 	return st, nil
 }

@@ -32,9 +32,12 @@ const (
 )
 
 // settingsSQL sets the session values for the current transaction only, so they hold behind any pooler.
+// application_name is set again: behind PgBouncer, the DISCARD ALL of afterRelease resets it to the value the
+// server connection started with, and PgBouncer keeps that value for the client.
 // $1 is the statement timeout in milliseconds. standard_conforming_strings is forced on because the parser
 // assumes it: off, the server reads \' as an escaped quote and the two disagree on where a string ends.
 const settingsSQL = `SELECT set_config('statement_timeout', $1, true),
+  set_config('application_name', '` + applicationName + `', true),
   set_config('lock_timeout', '10s', true),
   set_config('idle_in_transaction_session_timeout', '60s', true),
   set_config('TimeZone', 'UTC', true),

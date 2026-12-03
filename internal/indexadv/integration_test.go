@@ -212,6 +212,14 @@ func TestSkippedQueries(t *testing.T) {
 	}
 }
 
+func TestActivityViewSkipped(t *testing.T) {
+	text := queryTool(t, "SELECT * FROM events e JOIN pg_stat_activity a ON a.pid = e.id WHERE e.account_id = 1")
+	want := "Skipped: Q1 (restricted mode: pg_stat_activity is not allowed, since query texts carry the values of other sessions; analyze_locks shows the lock waits"
+	if !strings.Contains(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+}
+
 func TestCatalogQueryDroppedSilently(t *testing.T) {
 	text := queryTool(t, "SELECT * FROM pg_class WHERE relname = 'x'", eventsQuery)
 	if strings.Contains(text, "Skipped") || !strings.Contains(text, eventsIndex) {
