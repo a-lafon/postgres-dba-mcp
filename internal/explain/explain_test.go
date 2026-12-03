@@ -244,10 +244,10 @@ func TestValidateSkipsInfoWithoutHypotheticalIndexes(t *testing.T) {
 	}
 }
 
-// Only analyze runs the query, so only analyze hands its function calls to the
-// volatility gate: a plain EXPLAIN plans, and the planner never folds a
-// volatile function.
-func TestValidateGatesOnlyAnalyze(t *testing.T) {
+// Restricted mode hands the function calls to the gate whether the query runs or is only planned: the planner
+// evaluates STABLE and IMMUTABLE calls, so a SECURITY DEFINER one is refused either way. Whether volatile calls
+// count is the gate's executes argument, analyze.
+func TestValidateGatesRestrictedCalls(t *testing.T) {
 	policy, err := safesql.NewPolicy(nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestValidateGatesOnlyAnalyze(t *testing.T) {
 		analyze    bool
 		want       int
 	}{
-		{"plain explain", config.Restricted, false, 0},
+		{"plain explain", config.Restricted, false, 1},
 		{"analyze", config.Restricted, true, 1},
 		{"unrestricted analyze", config.Unrestricted, true, 0},
 	}

@@ -18,7 +18,7 @@ SELECT calls::text,
        round(read_frac * 100, 1)::text AS blks_read_pct,
        round(dirtied_frac * 100, 1)::text AS blks_dirtied_pct,
        round(wal_frac * 100, 1)::text AS wal_pct,
-       regexp_replace(query, '\s+', ' ', 'g') AS query
+       query
 FROM s
 WHERE time_frac > 0.05 OR accessed_frac > 0.05 OR read_frac > 0.05 OR dirtied_frac > 0.05 OR wal_frac > 0.05
 ORDER BY total_exec_time DESC

@@ -11,27 +11,16 @@ The tools below come from one PostgreSQL MCP server, whatever name it is registe
 
 ## Steps
 
-1. **Lock waits.** `analyze_locks` shows who is blocked, who blocks them, through how many hops and for how long. The root of a chain is the session that blocks others and waits on nothing; its victims are not the problem.
-2. **Sessions now.** With `execute_sql`:
-   ```sql
-   SELECT pid, usename, application_name, client_addr, state,
-          now() - xact_start AS xact_age, now() - query_start AS query_age,
-          wait_event_type, wait_event, left(query, 200) AS query
-   FROM pg_stat_activity
-   WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
-   ORDER BY xact_start NULLS LAST
-   LIMIT 30;
-   ```
-   Look for `idle in transaction` sessions with an old `xact_age` (they hold locks and stop vacuum), long-running active queries, and many sessions waiting on the same `wait_event`.
-3. **Capacity.** `analyze_db_health` with `health_type: connection,vacuum,replication`: connection use against `max_connections`, transaction ID wraparound, replication lag and inactive slots holding WAL.
+1. **Lock waits and open transactions.** `analyze_locks` shows who is blocked, who blocks them, through how many hops and for how long. The root of a chain is the session that blocks others and waits on nothing; its victims are not the problem. Below the lock waits it lists the sessions of the database that hold a transaction open, oldest first: pid, user, application, state, transaction age, query age, wait event and query, with literals erased (`$1`). Look for `idle in transaction` sessions with an old `tx_age` (they hold locks and stop vacuum), long-running active queries, and many sessions waiting on the same `wait_event`.
+2. **Capacity.** `analyze_db_health` with `health_type: connection,vacuum,replication`: connection use against `max_connections`, transaction ID wraparound, replication lag and inactive slots holding WAL.
 
-Do not start with `get_top_queries`: its numbers add up since the last statistics reset and do not show what is happening now. Use it only afterwards, to explain a query found in step 1 or 2.
+Do not start with `get_top_queries`: its numbers add up since the last statistics reset and do not show what is happening now. Use it only afterwards, to explain a query found in step 1.
 
 ## Reading the evidence
 
 - **One root blocks many sessions**: the incident is that session. Often a migration waiting for its own lock, or a transaction left open by an application.
 - **Many active sessions, no lock waits, high `query_age`**: the database is overloaded; look at what those queries have in common.
-- **Connections near the limit with many `idle` sessions**: a connection leak or a missing pooler, not a database problem.
+- **Connections near the limit while few sessions hold a transaction**: the rest are idle, so a connection leak or a missing pooler, not a database problem.
 - **Wraparound or replication alarms**: report them first; they can stop writes.
 
 ## Answer

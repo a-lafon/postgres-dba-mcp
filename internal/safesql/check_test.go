@@ -15,6 +15,15 @@ func defaultPolicy(t testing.TB) *Policy {
 	return p
 }
 
+func activityErr(name, tool string) string {
+	hint := tool + " shows them with literals and comments erased"
+	if tool == "analyze_locks" {
+		hint = "analyze_locks shows the lock waits and open transactions with literals and comments erased from their queries, " +
+			"analyze_db_health counts the sessions"
+	}
+	return "restricted mode: " + name + " is not allowed, since query texts carry the values of other sessions; " + hint
+}
+
 func TestCheck(t *testing.T) {
 	const notAllowed = "restricted mode: %s statements are not allowed (allowed: SELECT, VALUES, TABLE, WITH, EXPLAIN, SHOW)"
 	na := func(n string) string { return strings.Replace(notAllowed, "%s", n, 1) }
@@ -78,6 +87,33 @@ func TestCheck(t *testing.T) {
 		{"net.http_post", "SELECT net.http_post('http://x')", Statement{}, "restricted mode: function net.http_post() is not allowed"},
 		{"pg_file_write", "SELECT pg_file_write('f', 'x', false)", Statement{}, "restricted mode: function pg_file_write() is not allowed"},
 		{"slash in quoted name", `SELECT "lo_/x"(1)`, Statement{}, "restricted mode: function lo_/x() is not allowed"},
+		{"pg_stat_activity", "SELECT pid, query FROM pg_stat_activity", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
+		{"pg_stat_activity, read without its query texts", "SELECT state, count(*) FROM pg_stat_activity GROUP BY 1", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
+		{"pg_stat_activity qualified in a subquery", "SELECT 1 WHERE EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity)", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
+		{"pg_stat_activity as TABLE", "TABLE pg_stat_activity", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
+		{"pg_stat_activity in a cte under explain", "EXPLAIN WITH a AS (SELECT * FROM pg_stat_activity) SELECT * FROM a", Statement{}, activityErr("pg_stat_activity", "analyze_locks")},
+		{"pg_stat_get_activity", "SELECT (pg_stat_get_activity(NULL)).query", Statement{}, activityErr("pg_stat_get_activity", "analyze_locks")},
+		{"pg_stat_get_backend_activity", "SELECT pg_catalog.pg_stat_get_backend_activity(1)", Statement{}, activityErr("pg_stat_get_backend_activity", "analyze_locks")},
+		{"pg_stat_statements view", "SELECT query FROM public.pg_stat_statements", Statement{}, activityErr("pg_stat_statements", "get_top_queries")},
+		{"pg_stat_statements function", "SELECT * FROM pg_stat_statements(true)", Statement{}, activityErr("pg_stat_statements", "get_top_queries")},
+		{"pg_stat_monitor", "SELECT query FROM pg_stat_monitor", Statement{}, activityErr("pg_stat_monitor", "get_top_queries")},
+		{"pg_qualstats", "SELECT * FROM pg_qualstats_pretty", Statement{}, activityErr("pg_qualstats_pretty", "get_top_queries")},
+		{"pg_stat_statements_info has no text", "SELECT dealloc FROM pg_stat_statements_info", Statement{Kind: Select}, ""},
+		{"denied function before activity", "SELECT pg_cancel_backend(pid) FROM pg_stat_activity", Statement{}, "restricted mode: function pg_cancel_backend() is not allowed"},
+		{"relation named by a value", "SELECT table_to_xml('pg_stat_activity'::regclass, true, false, '')", Statement{}, "restricted mode: function table_to_xml() is not allowed"},
+		{"schema named by a value", "SELECT schema_to_xml_and_xmlschema('pg_catalog', true, false, '')", Statement{}, "restricted mode: function schema_to_xml_and_xmlschema() is not allowed"},
+		{"field selection, every field", "SELECT (42::bigint).pg_try_advisory_lock.text", Statement{Kind: Select, Unresolved: []FuncRef{
+			{Name: "pg_try_advisory_lock", Full: "pg_try_advisory_lock", Implicit: true, Denied: true},
+			{Name: "text", Full: "text", Implicit: true},
+		}}, ""},
+		{"alias of a function in from", "SELECT x.ts_stat FROM upper('a') AS x", Statement{Kind: Select, Unresolved: []FuncRef{
+			{Name: "upper", Full: "upper"}, {Name: "ts_stat", Full: "ts_stat", Implicit: true, Denied: true},
+		}}, ""},
+		{"qualified columns once, stars left out", "SELECT t.id, t.*, s.t.id, (t).* FROM t", Statement{Kind: Select, Unresolved: []FuncRef{
+			{Name: "id", Full: "id", Implicit: true},
+		}}, ""},
+		{"activity function written as a field", "SELECT (NULL::int).pg_stat_get_activity", Statement{}, activityErr("pg_stat_get_activity", "analyze_locks")},
+		{"activity function as the field of an alias", "SELECT x.pg_stat_get_backend_activity FROM abs(1) AS x", Statement{}, activityErr("pg_stat_get_backend_activity", "analyze_locks")},
 	}
 	p := defaultPolicy(t)
 	for _, tt := range tests {
@@ -99,6 +135,18 @@ func TestCheck(t *testing.T) {
 				t.Fatalf("error %q, want %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// A name the user allows is settled by its name, written as a field too.
+func TestCheckFieldAllowed(t *testing.T) {
+	p, err := NewPolicy([]string{"ts_stat"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := Check("SELECT x.ts_stat FROM upper('a') AS x", p)
+	if want := []FuncRef{{Name: "upper", Full: "upper"}}; err != nil || !reflect.DeepEqual(st.Unresolved, want) {
+		t.Fatalf("got %+v, %v; want %+v", st.Unresolved, err, want)
 	}
 }
 

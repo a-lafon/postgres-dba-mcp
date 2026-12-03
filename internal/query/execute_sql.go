@@ -132,10 +132,12 @@ func (x *executor) timeoutHint(err error) error {
 // difference for someone whose previous server ran in that mode by default. Parsing to exactly one
 // statement is the condition, since that is all unrestricted mode asks of a statement. A denied
 // function is the exception: those are denied because a read-only transaction does not stop them, so
-// naming the flag that drops that transaction would advise undoing the protection just refused.
+// naming the flag that drops that transaction would advise undoing the protection just refused. The same
+// holds for the views of other sessions' query texts, which the message already points to a tool for.
 func unrestrictedHint(sql string, err error) error {
 	var denied *safesql.DeniedFuncError
-	if errors.As(err, &denied) {
+	var activity *safesql.ActivityError
+	if errors.As(err, &denied) || errors.As(err, &activity) {
 		return err
 	}
 	if count, _, cErr := safesql.Classify(sql); cErr != nil || count != 1 {
@@ -151,10 +153,7 @@ func (x *executor) execute(ctx context.Context, sql string, lim limits) (result,
 		if err != nil {
 			return result{}, unrestrictedHint(sql, err)
 		}
-		run := x.run.ReadOnly
-		if st.Executes() {
-			run = withVolatilityGate(run, st.Unresolved)
-		}
+		run := withGate(x.run.ReadOnly, st.Unresolved, st.Executes())
 		// Read only and always rolled back: bounding the work the server does is the point.
 		return runStatement(ctx, run, sql, st.Kind == safesql.Select, false /* drain */, lim, x.run.VectorTypes)
 	}
@@ -173,8 +172,9 @@ func (x *executor) execute(ctx context.Context, sql string, lim limits) (result,
 	// A call this text does not name is caught by fetchCursor, which asks the server what the statement has
 	// already written.
 	// shortcut: a hidden call that writes only past the first batch is named nowhere and has written nothing
-	// to find, so such a statement is not drained; upgrade by resolving views, policies, operators and casts
-	// in the catalog, the way the restricted-mode gate would have to.
+	// to find, so such a statement is not drained; upgrade by resolving views, policies, operators, casts and
+	// names written as fields (alias.f calls f(alias)) in the catalog, the way the restricted-mode gate does
+	// for fields.
 	cursor := kind == safesql.Select
 	return runStatement(ctx, x.run.ReadWrite, sql, cursor, cursor && safesql.HasFuncCall(sql), lim, x.run.VectorTypes)
 }
