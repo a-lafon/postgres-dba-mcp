@@ -172,8 +172,9 @@ func (x *executor) execute(ctx context.Context, sql string, lim limits) (result,
 	// A call this text does not name is caught by fetchCursor, which asks the server what the statement has
 	// already written.
 	// shortcut: a hidden call that writes only past the first batch is named nowhere and has written nothing
-	// to find, so such a statement is not drained; upgrade by resolving views, policies, operators and casts
-	// in the catalog, the way the restricted-mode gate would have to.
+	// to find, so such a statement is not drained; upgrade by resolving views, policies, operators, casts and
+	// names written as fields (alias.f calls f(alias)) in the catalog, the way the restricted-mode gate does
+	// for fields.
 	cursor := kind == safesql.Select
 	return runStatement(ctx, x.run.ReadWrite, sql, cursor, cursor && safesql.HasFuncCall(sql), lim, x.run.VectorTypes)
 }

@@ -37,6 +37,9 @@ var builtinDeny = []string{
 	"pg_restore_*_stats", "pg_clear_*_stats",
 	// Dynamic SQL: run a SQL string the parser never sees.
 	"query_to_xml*", "cursor_to_xml*", "ts_stat", "ts_rewrite",
+	// Relations named by a value: they read whole tables and views the parse tree never names, pg_stat_activity
+	// included, and table_to_xml_and_xmlschema returns the rows too.
+	"table_to_xml*", "schema_to_xml*", "database_to_xml*",
 	// Dynamic SQL of extensions: tablefunc (crosstab*, connectby) and xml2 (xpath_table).
 	"crosstab*", "connectby", "xpath_table",
 	// Risky extensions: dblink; adminpack; pgsql-http and pg_net (net.http_*).

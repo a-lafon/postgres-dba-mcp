@@ -100,6 +100,20 @@ func TestCheck(t *testing.T) {
 		{"pg_qualstats", "SELECT * FROM pg_qualstats_pretty", Statement{}, activityErr("pg_qualstats_pretty", "get_top_queries")},
 		{"pg_stat_statements_info has no text", "SELECT dealloc FROM pg_stat_statements_info", Statement{Kind: Select}, ""},
 		{"denied function before activity", "SELECT pg_cancel_backend(pid) FROM pg_stat_activity", Statement{}, "restricted mode: function pg_cancel_backend() is not allowed"},
+		{"relation named by a value", "SELECT table_to_xml('pg_stat_activity'::regclass, true, false, '')", Statement{}, "restricted mode: function table_to_xml() is not allowed"},
+		{"schema named by a value", "SELECT schema_to_xml_and_xmlschema('pg_catalog', true, false, '')", Statement{}, "restricted mode: function schema_to_xml_and_xmlschema() is not allowed"},
+		{"field selection, every field", "SELECT (42::bigint).pg_try_advisory_lock.text", Statement{Kind: Select, Unresolved: []FuncRef{
+			{Name: "pg_try_advisory_lock", Full: "pg_try_advisory_lock", Implicit: true, Denied: true},
+			{Name: "text", Full: "text", Implicit: true},
+		}}, ""},
+		{"alias of a function in from", "SELECT x.ts_stat FROM upper('a') AS x", Statement{Kind: Select, Unresolved: []FuncRef{
+			{Name: "upper", Full: "upper"}, {Name: "ts_stat", Full: "ts_stat", Implicit: true, Denied: true},
+		}}, ""},
+		{"qualified columns once, stars left out", "SELECT t.id, t.*, s.t.id, (t).* FROM t", Statement{Kind: Select, Unresolved: []FuncRef{
+			{Name: "id", Full: "id", Implicit: true},
+		}}, ""},
+		{"activity function written as a field", "SELECT (NULL::int).pg_stat_get_activity", Statement{}, activityErr("pg_stat_get_activity", "analyze_locks")},
+		{"activity function as the field of an alias", "SELECT x.pg_stat_get_backend_activity FROM abs(1) AS x", Statement{}, activityErr("pg_stat_get_backend_activity", "analyze_locks")},
 	}
 	p := defaultPolicy(t)
 	for _, tt := range tests {
@@ -121,6 +135,18 @@ func TestCheck(t *testing.T) {
 				t.Fatalf("error %q, want %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// A name the user allows is settled by its name, written as a field too.
+func TestCheckFieldAllowed(t *testing.T) {
+	p, err := NewPolicy([]string{"ts_stat"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := Check("SELECT x.ts_stat FROM upper('a') AS x", p)
+	if want := []FuncRef{{Name: "upper", Full: "upper"}}; err != nil || !reflect.DeepEqual(st.Unresolved, want) {
+		t.Fatalf("got %+v, %v; want %+v", st.Unresolved, err, want)
 	}
 }
 
