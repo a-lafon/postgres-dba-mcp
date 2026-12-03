@@ -12,11 +12,13 @@ import (
 	"runtime/debug"
 	"syscall"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/a-lafon/postgres-dba-mcp/internal/config"
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
 	"github.com/a-lafon/postgres-dba-mcp/internal/httpx"
+	"github.com/a-lafon/postgres-dba-mcp/internal/role"
 	"github.com/a-lafon/postgres-dba-mcp/internal/server"
 	"github.com/a-lafon/postgres-dba-mcp/internal/setup"
 )
@@ -47,6 +49,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "setup" {
 		// setup handles Ctrl-C itself: it reads the terminal, which a canceled context does not interrupt.
 		os.Exit(setup.Run(context.Background(), os.Args[2:], effectiveVersion(version, debug.ReadBuildInfo), os.Getenv, os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "role" {
+		os.Exit(role.Run(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
@@ -82,6 +87,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		_, _ = fmt.Fprintln(stderr, "WARNING: unrestricted mode: tools can modify the database; use a read-only role or --access-mode=restricted outside development")
 	}
 
+	if cfg.RequireObserver {
+		if err := requireObserver(ctx, d); err != nil {
+			_, _ = fmt.Fprintf(stderr, "error: --require-observer: %v\n", err)
+			return 1
+		}
+	}
+
 	reg := server.New(cfg, d, version)
 	registerTools(reg)
 	if err := serve(ctx, cfg, reg); err != nil && !errors.Is(err, context.Canceled) {
@@ -89,6 +101,27 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return 1
 	}
 	return 0
+}
+
+// requireObserver connects now, instead of at the first call, and returns an error when the role may read a user
+// table or view, or when that cannot be checked.
+func requireObserver(ctx context.Context, d *db.DB) error {
+	var a db.Access
+	err := d.ReadOnly(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		a, err = db.ReadAccess(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("cannot check the role: %w", err)
+	}
+	if a.ReadsAll {
+		return fmt.Errorf("role %s reads every table, those created later too (superuser or pg_read_all_data); the observer level reads none (postgres-dba-mcp role --help)", a.Role)
+	}
+	if a.Readable > 0 {
+		return fmt.Errorf("%s; the observer level reads none (postgres-dba-mcp role --help)", a)
+	}
+	return nil
 }
 
 // serve runs the transport chosen by --transport until ctx is canceled.

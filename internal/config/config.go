@@ -54,6 +54,7 @@ type Config struct {
 	MaxCellLimit                  int
 	StatementTimeout              time.Duration
 	AllowFunctions, DenyFunctions []string
+	RequireObserver               bool // refuse to start when the role reads a user table
 	ShowVersion                   bool // --version: Parse returned before any other validation
 }
 
@@ -123,6 +124,7 @@ func Parse(args []string, env func(string) string) (*Config, error) {
 	fs.Var(timeout, "statement-timeout", "")
 	fs.Var(&allow, "allow-function", "")
 	fs.Var(&deny, "deny-function", "")
+	fs.BoolVar(&c.RequireObserver, "require-observer", false, "")
 	fs.BoolVar(&c.ShowVersion, "version", false, "")
 
 	// The standard flag package stops at the first positional argument: parse again after each one.
