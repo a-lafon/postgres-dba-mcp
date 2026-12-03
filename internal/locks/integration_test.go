@@ -117,7 +117,8 @@ func contend(t *testing.T) (table string, holder, waiter int32) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, "SELECT count(*) FROM "+q); err != nil {
+	// A literal and a comment, which the report must erase from the blocking query.
+	if _, err := tx.Exec(ctx, "SELECT count(*) FROM "+q+" WHERE id <> 42 /* user=locks-secret */"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -175,6 +176,9 @@ func TestLocksReportsTheChain(t *testing.T) {
 	}
 	if !strings.Contains(text, fmt.Sprintf("root pid %d", holder)) {
 		t.Errorf("the note does not name the root:\n%s", text)
+	}
+	if !strings.HasSuffix(line, ` WHERE id <> $1"`) || strings.Contains(text, "secret") {
+		t.Errorf("blocking_query keeps a literal or a comment: %q\n%s", line, text)
 	}
 }
 

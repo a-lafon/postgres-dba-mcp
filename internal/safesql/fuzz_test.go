@@ -1,6 +1,9 @@
 package safesql
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // FuzzSafeSQL runs the whole database-free surface on arbitrary text. Most of what reaches it was written by
 // nobody here: indexadv rewrites, checks and walks the statements pg_stat_statements hands back, which come
@@ -20,10 +23,22 @@ func FuzzSafeSQL(f *testing.F) {
 		"SELECT interval $1 day to second, interval(3) $2",
 		"SELECT json_object('a' VALUE $1)",
 		"", "$", "$1", "'", "\\", "--", "/*", "SELECT $1::",
+		"$''$''",   // erased naively, it reads $$1$$2: a dollar-quoted string
+		"A\u00850", // one name for the lexer: splitting it at the Unicode space would leave the constant 0
 	} {
 		f.Add(sql)
 	}
 	f.Fuzz(func(t *testing.T, sql string) {
+		// What EraseLiterals returns must hold no constant and no comment, whatever the text of the other session.
+		if erased := EraseLiterals(sql); erased != Unreadable {
+			if toks, err := scan(strings.TrimSuffix(erased, " …")); err == nil {
+				for _, tk := range toks {
+					if literalKinds[tk.Kind] || tk.Kind == "C_COMMENT" || tk.Kind == "SQL_COMMENT" {
+						t.Fatalf("EraseLiterals(%q) = %q keeps a %s", sql, erased, tk.Kind)
+					}
+				}
+			}
+		}
 		out := RewriteTypedParams(sql)
 		if again := RewriteTypedParams(out); again != out {
 			t.Fatalf("rewrite not settled: %q -> %q -> %q", sql, out, again)

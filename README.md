@@ -382,10 +382,10 @@ Tools belong to a group, which `--tools` can switch off.
 - `get_object_details` (schema): show a table, view, sequence or extension in a compact form (columns, keys, indexes, constraints, triggers).
 - `execute_sql` (query): run one SQL statement, read-only in restricted mode, with a bounded result.
 - `explain_query` (explain): summarize the plan of a query, optionally with `analyze` (SELECT only), `verbose` text, or hypothetical indexes.
-- `get_top_queries` (stats): rank the statements of the current database from `pg_stat_statements` by resources, total time or mean time. Without `pg_read_all_stats`, the query text of other roles is masked by PostgreSQL and the output says so.
+- `get_top_queries` (stats): rank the statements of the current database from `pg_stat_statements` by resources, total time or mean time. The query text is shown with its literals and comments erased (see [Query texts](#query-texts)). Without `pg_read_all_stats`, the query text of other roles is masked by PostgreSQL and the output says so.
 - `analyze_db_health` (health): check indexes, connections, vacuum and dead rows, sequences, replication, cache hit rates and constraints, and report the problems only.
 - `analyze_query_indexes` (index): recommend indexes for up to 10 given queries.
-- `analyze_workload_indexes` (index): recommend indexes for the frequent slow statements of `pg_stat_statements`.
+- `analyze_workload_indexes` (index): recommend indexes for the frequent slow statements of `pg_stat_statements`. The workload query lines are shown with their literals and comments erased.
 - `analyze_locks` (locks): report the lock waits in progress of the current database, one row per blocked session and direct blocker, with the root of each chain, the lock and the durations. `waiting` is the age of the blocked statement, an upper bound on the wait, because PostgreSQL records no start time for a lock wait. It only reads; it never cancels or terminates a session. With nothing waiting it answers `-- no lock wait in progress`. Without `pg_read_all_stats` it still reports the pids and the locks, but the durations, states and query texts of other roles' sessions come back as `\N`.
 
 Hypothetical indexes and the index tools need the `hypopg` extension; `get_top_queries` and `analyze_workload_indexes` need `pg_stat_statements` (also listed in `shared_preload_libraries`).
@@ -412,6 +412,22 @@ id,name,created_at
 2,account-2,2026-03-02 10:14:00+00
 -- 2 rows, 4 ms
 ```
+
+## Query texts
+
+`get_top_queries`, `analyze_locks` and `analyze_workload_indexes` show the text of queries that other sessions ran, read from `pg_stat_statements` and `pg_stat_activity`. `pg_stat_statements` replaces most constants by `$n` itself, but keeps the literals of utility statements (`ALTER ROLE … PASSWORD '…'`, `COPY (SELECT …) TO …`) and every comment; `pg_stat_activity` shows the text as the client sent it. Before showing a text, these tools pass it through PostgreSQL's own lexer (libpg_query): every constant (string in any quoting, number, bit string) is replaced by a `$n` placeholder numbered after the parameters the text already has, every comment is removed, and whitespace runs become one space. A plain string with a backslash before a quote (`'O\'Brien'`) reads differently when the session that ran it had `standard_conforming_strings` off, so the text is cut before that string and ends with `…`.
+
+```
+ALTER ROLE app PASSWORD 'hunter2'                             ->  ALTER ROLE app PASSWORD $1
+SELECT * FROM users WHERE email = 'a@b.c' /* user=42 */       ->  SELECT * FROM users WHERE email = $1
+SELECT * FROM users WHERE email = 'alice@exa   (cut)          ->  SELECT * FROM users WHERE email = …
+```
+
+- A text that `track_activity_query_size` cut inside a string, a quoted identifier, a dollar quote or a comment is kept up to the start of that token, followed by `…`.
+- A text PostgreSQL masks as `<insufficient privilege>` is handled as before: counted, never planned.
+- Quoted identifiers are kept: they name objects.
+
+This is what the server does to its own outputs. What a role can read is what PostgreSQL enforces: a role with `pg_read_all_stats` reads these texts whole through any other client, and through `execute_sql` in unrestricted mode. The schema tools are unchanged and show the literals stored in the schema: column defaults, `CHECK` constraints, view definitions, comments and partial-index predicates.
 
 ## Security model
 

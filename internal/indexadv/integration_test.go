@@ -457,6 +457,21 @@ func TestWorkloadTool(t *testing.T) {
 	}
 }
 
+// pg_stat_statements keeps the comment of a statement: the workload query line does not.
+func TestWorkloadQueryTextErased(t *testing.T) {
+	lowerThresholds(t)
+	resetStatements(t)
+	repeat(t, testpg.RO(t), 60, "/* user=workload-secret */ "+eventsQuery)
+	text, isErr := call(t, testpg.RO(t), "analyze_workload_indexes", map[string]any{})
+	if isErr {
+		t.Fatal(text)
+	}
+	if strings.Contains(text, "workload-secret") ||
+		!strings.Contains(text, "): SELECT * FROM events WHERE account_id = $1 ORDER BY created_at DESC LIMIT $2") {
+		t.Errorf("the workload query line keeps the comment or lost the query:\n%s", text)
+	}
+}
+
 func TestWorkloadEmpty(t *testing.T) {
 	resetStatements(t)
 	text, isErr := call(t, testpg.RO(t), "analyze_workload_indexes", map[string]any{})
