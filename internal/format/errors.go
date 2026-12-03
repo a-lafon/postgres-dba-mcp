@@ -2,10 +2,13 @@ package format
 
 import (
 	"errors"
+	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
@@ -64,9 +67,35 @@ func sqlContext(sql string, pos int) string {
 	return label + head + text + tail + "\n" + strings.Repeat(" ", len(label)+len(head)+i-lo) + "^"
 }
 
+// deniedRelation matches the message of SQLSTATE 42501 on a table, a view or a foreign table. PostgreSQL names the
+// relation without its schema.
+var deniedRelation = regexp.MustCompile(`^permission denied for (?:table|view|materialized view|foreign table) (.+)$`)
+
+// accessHint returns what to do about a privilege error of role, or "": the GRANT that opens a table it may not
+// read, or the CONNECTION LIMIT of the role it has reached.
+func accessHint(pe *pgconn.PgError, role string) string {
+	switch {
+	case pe.Code == "42501":
+		m := deniedRelation.FindStringSubmatch(pe.Message)
+		if m == nil {
+			return ""
+		}
+		return fmt.Sprintf("role %s may not read %s. A DBA can open the whole table with GRANT SELECT ON %s TO %s "+
+			"(schema-qualified, with USAGE on its schema; postgres-dba-mcp role --table prints both). "+
+			"The rows of that table will then be sent to the model provider with the tool results.",
+			role, m[1], pgx.Identifier{m[1]}.Sanitize(), pgx.Identifier{role}.Sanitize())
+	case pe.Code == "53300" && strings.Contains(pe.Message, "for role"):
+		return fmt.Sprintf("each server instance opens up to %d connections: the CONNECTION LIMIT of role %s must be %d times "+
+			"the number of instances that share it (ALTER ROLE %s CONNECTION LIMIT <n>)",
+			db.MaxConns, role, db.MaxConns, pgx.Identifier{role}.Sanitize())
+	}
+	return ""
+}
+
 // Error renders err for a tool result: "ERROR: ..." lines, at most 2000 bytes. A connection error is
-// rendered as such even when it wraps a Postgres error.
-func Error(err error) string {
+// rendered as such even when it wraps a Postgres error. role is the role of the connection, named in the hint of a
+// privilege error.
+func Error(err error, role string) string {
 	var out string
 	var ce *db.ConnectError
 	var pe *pgconn.PgError
@@ -74,6 +103,11 @@ func Error(err error) string {
 	switch {
 	case errors.As(err, &ce):
 		out = "ERROR: " + ce.Error()
+		if errors.As(err, &pe) {
+			if h := accessHint(pe, role); h != "" {
+				out += "\nHINT: " + h
+			}
+		}
 	case errors.As(err, &pe):
 		var b strings.Builder
 		b.WriteString("ERROR: " + pe.Message + " (SQLSTATE " + pe.Code + ")")
@@ -85,8 +119,12 @@ func Error(err error) string {
 		if pe.Detail != "" {
 			b.WriteString("\nDETAIL: " + pe.Detail)
 		}
-		if pe.Hint != "" {
-			b.WriteString("\nHINT: " + pe.Hint)
+		hint := pe.Hint
+		if hint == "" {
+			hint = accessHint(pe, role)
+		}
+		if hint != "" {
+			b.WriteString("\nHINT: " + hint)
 		}
 		if pe.Position > 0 {
 			b.WriteString("\nPOSITION: " + strconv.Itoa(int(pe.Position)))

@@ -67,6 +67,15 @@ func (c *Config) ToolEnabled(group string) bool {
 	return false
 }
 
+// User returns the role the connection URI logs in as, from the libpq defaults when the URI names none.
+func (c *Config) User() string {
+	pc, err := pgconn.ParseConfig(c.DSN)
+	if err != nil {
+		return ""
+	}
+	return pc.User
+}
+
 // Redacted returns the target as user@host:port/db, without the password.
 func (c *Config) Redacted() string {
 	pc, err := pgconn.ParseConfig(c.DSN)

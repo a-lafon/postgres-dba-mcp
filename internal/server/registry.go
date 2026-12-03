@@ -48,6 +48,8 @@ type Registry struct {
 	srv *mcp.Server
 	cfg *config.Config
 	d   *db.DB
+	// role is the login role of the connection, named in the hint of a privilege error.
+	role string
 
 	mu     sync.Mutex
 	names  map[string]bool
@@ -62,7 +64,7 @@ func New(cfg *config.Config, d *db.DB, version string) *Registry {
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "postgres-dba-mcp", Version: version},
 		&mcp.ServerOptions{Instructions: instructions(mode)})
-	return &Registry{srv: srv, cfg: cfg, d: d, names: map[string]bool{}, warned: map[string]bool{}}
+	return &Registry{srv: srv, cfg: cfg, d: d, role: cfg.User(), names: map[string]bool{}, warned: map[string]bool{}}
 }
 
 func instructions(mode string) string {
@@ -146,7 +148,7 @@ func (r *Registry) handler(name string, h func(context.Context, json.RawMessage)
 				line += " sqlstate=" + pe.Code
 			}
 			logLine(line)
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: format.Error(err)}}}, nil
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: format.Error(err, r.role)}}}, nil
 		}
 		logLine(fmt.Sprintf("call tool=%s ms=%d status=ok bytes=%d", name, ms, len(text)))
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
