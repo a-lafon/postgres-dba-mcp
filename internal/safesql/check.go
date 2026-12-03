@@ -30,7 +30,7 @@ type Statement struct {
 	Analyze bool
 	// Unresolved holds, in source order and without repeats, the function
 	// calls that no name rule decided. Gate settles them against the catalog
-	// before a statement that executes them runs.
+	// before the statement runs or is planned.
 	Unresolved []FuncRef
 }
 

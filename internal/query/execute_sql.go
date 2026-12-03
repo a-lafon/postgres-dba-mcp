@@ -151,10 +151,7 @@ func (x *executor) execute(ctx context.Context, sql string, lim limits) (result,
 		if err != nil {
 			return result{}, unrestrictedHint(sql, err)
 		}
-		run := x.run.ReadOnly
-		if st.Executes() {
-			run = withVolatilityGate(run, st.Unresolved)
-		}
+		run := withGate(x.run.ReadOnly, st.Unresolved, st.Executes())
 		// Read only and always rolled back: bounding the work the server does is the point.
 		return runStatement(ctx, run, sql, st.Kind == safesql.Select, false /* drain */, lim, x.run.VectorTypes)
 	}

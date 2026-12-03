@@ -289,3 +289,18 @@ func TestToolList(t *testing.T) {
 		t.Fatalf("tool = %+v", tool)
 	}
 }
+
+// The planner folds a STABLE call with constant arguments to estimate a selectivity, and an error on the folded
+// value would carry it back: a plain explain refuses a SECURITY DEFINER function before planning.
+func TestSecurityDefinerRefused(t *testing.T) {
+	testpg.SecurityDefiner(t)
+	for _, sql := range []string{
+		"SELECT * FROM events WHERE account_id = secdef_it.peek_stable()::int",
+		"SELECT * FROM events WHERE account_id = secdef_it.peek_immutable()::int",
+	} {
+		text, isErr := call(t, config.Restricted, map[string]any{"sql": sql, "verbose": true})
+		if !isErr || strings.Contains(text, testpg.Secret) || !strings.Contains(text, "is SECURITY DEFINER") {
+			t.Errorf("%s: isError=%v\n%s", sql, isErr, text)
+		}
+	}
+}

@@ -42,13 +42,13 @@ type limits struct{ rows, cell, bytes int }
 // txRunner is db.DB.ReadOnly or db.DB.ReadWrite.
 type txRunner func(ctx context.Context, fn func(ctx context.Context, tx pgx.Tx) error) error
 
-// withVolatilityGate wraps run so that the gate settles refs in the very
-// transaction about to run the statement: the names then resolve against the
-// same search_path, and nothing can be created in between.
-func withVolatilityGate(run txRunner, refs []safesql.FuncRef) txRunner {
+// withGate wraps run so that the gate settles refs in the very transaction
+// about to run the statement: the names then resolve against the same
+// search_path, and nothing can be created in between.
+func withGate(run txRunner, refs []safesql.FuncRef, executes bool) txRunner {
 	return func(ctx context.Context, fn func(ctx context.Context, tx pgx.Tx) error) error {
 		return run(ctx, func(ctx context.Context, tx pgx.Tx) error {
-			if err := safesql.Gate(ctx, tx, refs); err != nil {
+			if err := safesql.Gate(ctx, tx, refs, executes); err != nil {
 				return err
 			}
 			return fn(ctx, tx)

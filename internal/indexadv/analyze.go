@@ -118,7 +118,11 @@ func (a *advisor) run(ctx context.Context, req request) (string, error) {
 func (a *advisor) analyze(ctx context.Context, tx pgx.Tx, start time.Time, req request, qs []*query) (result, error) {
 	res := result{Workload: req.workload}
 	kept, skipped := intake(a.cfg, a.policy, qs)
-	res.Skipped = skipped
+	kept, refused, err := gate(ctx, tx, kept)
+	if err != nil {
+		return result{}, err
+	}
+	res.Skipped = append(skipped, refused...)
 	for _, q := range kept {
 		rels, err := safesql.Relations(q.SQL)
 		if err != nil {

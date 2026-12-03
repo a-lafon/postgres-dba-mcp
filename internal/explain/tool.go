@@ -109,7 +109,7 @@ func Register(r *server.Registry) {
 }
 
 // validate applies the checks of the spec in order and returns the hypothetical indexes, plus the function
-// calls the volatility gate still has to settle (empty unless the plan is going to run the query).
+// calls the gate still has to settle.
 // info is called only when a check needs the server (hypothetical indexes), so a bad argument costs no round trip.
 func validate(cfg *config.Config, policy *safesql.Policy, info func() (db.Info, error), in args) ([]hypo.Index, []safesql.FuncRef, error) {
 	var idxs []hypo.Index
@@ -152,10 +152,7 @@ func validate(cfg *config.Config, policy *safesql.Policy, info func() (db.Info, 
 		if st.Kind != safesql.Select {
 			return nil, nil, errors.New("restricted mode: only SELECT, VALUES, TABLE or WITH … SELECT queries can be explained")
 		}
-		// Only analyze runs the query; a plain EXPLAIN plans it, and the planner never folds a volatile function.
-		if in.Analyze {
-			refs = st.Unresolved
-		}
+		refs = st.Unresolved
 	}
 	if in.Analyze && safesql.HasParams(in.SQL) {
 		return nil, nil, errors.New("analyze is not possible with $n parameters; replace them with values")
@@ -173,7 +170,8 @@ func explain(ctx context.Context, cfg *config.Config, policy *safesql.Policy, d 
 	start := time.Now()
 	var out string
 	err = d.ReadOnly(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if err := safesql.Gate(ctx, tx, refs); err != nil {
+		// Only analyze runs the query; a plain EXPLAIN plans it, and the planner never folds a volatile function.
+		if err := safesql.Gate(ctx, tx, refs, in.Analyze); err != nil {
 			return err
 		}
 		var err error
