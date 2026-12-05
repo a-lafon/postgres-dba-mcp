@@ -11,8 +11,8 @@ import (
 	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
-// TestLegitCorpusPassesTheGate carries the "no false refusals" claim of
-// BENCHMARK.md through the whole restricted-mode path. TestCorpora stops at
+// TestLegitCorpusPassesTheGate carries the "no false refusals" check
+// through the whole restricted-mode path. TestCorpora stops at
 // the name rules, which need no database, so nothing checked that the
 // volatility gate lets the legitimate corpus through. Statements that only
 // plan are not gated here either, because the tools do not gate them.
