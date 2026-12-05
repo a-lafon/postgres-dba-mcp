@@ -10,10 +10,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/health"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/health"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
 )
 
 func ptr[T any](v T) *T { return &v }

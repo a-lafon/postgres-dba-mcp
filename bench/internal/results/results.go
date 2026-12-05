@@ -266,9 +266,9 @@ type Measure struct {
 type Ops struct {
 	Env         Env                `json:"env"`
 	ColdStartMS map[string]Measure `json:"cold_start_ms"`
-	// RSSMB is the memory after the S02 calls that the target reads: docker stats, for postgres-dba-mcp the linux image.
+	// RSSMB is the memory after the S02 calls that the target reads: docker stats, for postgres-steward-mcp the linux image.
 	RSSMB map[string]Measure `json:"rss_mb"`
-	// NativeRSSMB is postgres-dba-mcp's native binary after the same calls (informational).
+	// NativeRSSMB is postgres-steward-mcp's native binary after the same calls (informational).
 	NativeRSSMB Measure            `json:"native_rss_mb"`
 	SizeMB      map[string]Measure `json:"size_mb"`
 	Concurrency struct {

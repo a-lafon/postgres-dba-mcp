@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 // TestLegitCorpusPassesTheGate carries the "no false refusals" claim of

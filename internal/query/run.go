@@ -9,12 +9,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 const (
-	cursorName    = "pgdba_cursor"
+	cursorName    = "steward_cursor"
 	declarePrefix = "DECLARE " + cursorName + " NO SCROLL CURSOR FOR "
 
 	oidTSVector = 3614 // built-in type tsvector

@@ -6,12 +6,12 @@
 # Validate locally with: goreleaser release --snapshot --clean (needs zig on PATH)
 version: 2
 
-project_name: postgres-dba-mcp
+project_name: postgres-steward-mcp
 
 builds:
   - id: linux
-    main: ./cmd/postgres-dba-mcp
-    binary: postgres-dba-mcp
+    main: ./cmd/postgres-steward-mcp
+    binary: postgres-steward-mcp
     env:
       - CGO_ENABLED=1
       - CC=zig cc -target {{ if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}-linux-musl
@@ -24,8 +24,8 @@ builds:
       # -s in -extldflags also strips the C debug info of libpg_query, which -s alone keeps.
       - -s -w -X main.version={{ .Version }} -linkmode=external -extldflags "-static -s"
   - id: desktop
-    main: ./cmd/postgres-dba-mcp
-    binary: postgres-dba-mcp
+    main: ./cmd/postgres-steward-mcp
+    binary: postgres-steward-mcp
     env:
       - CGO_ENABLED=0
     goos: [darwin, windows]
@@ -64,44 +64,44 @@ dockers_v2:
     dockerfile: Dockerfile
     extra_files: [LICENSE, NOTICE]
     images:
-      - "ghcr.io/a-lafon/postgres-dba-mcp"
+      - "ghcr.io/a-lafon/postgres-steward-mcp"
     tags:
       - "{{ .Version }}"
       - "latest"
     platforms: [linux/amd64, linux/arm64]
     labels:
-      org.opencontainers.image.source: "https://github.com/a-lafon/postgres-dba-mcp"
+      org.opencontainers.image.source: "https://github.com/a-lafon/postgres-steward-mcp"
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.licenses: "MIT"
       # The MCP Registry verifies ownership of an OCI package through this annotation: it must match
       # the name in server.json, or `mcp-publisher publish` refuses the image.
-      io.modelcontextprotocol.server.name: "io.github.a-lafon/postgres-dba-mcp"
+      io.modelcontextprotocol.server.name: "io.github.a-lafon/postgres-steward-mcp"
     sbom: false
 
 # The Homebrew cask, pushed to the tap by a release (a snapshot writes it under dist/ and pushes nothing). The
 # binaries are not signed, so the post-install hook clears the quarantine Homebrew sets on what a cask downloads.
 homebrew_casks:
-  - name: postgres-dba-mcp
+  - name: postgres-steward-mcp
     ids: [default]
     repository:
       owner: a-lafon
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     directory: Casks
-    homepage: https://github.com/a-lafon/postgres-dba-mcp
-    description: "Postgres MCP server with compact, bounded output"
-    binaries: [postgres-dba-mcp]
+    homepage: https://github.com/a-lafon/postgres-steward-mcp
+    description: "Postgres MCP server for production: read-only diagnosis, bounded results"
+    binaries: [postgres-steward-mcp]
     hooks:
       post:
         install_steps: |
           on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/postgres-dba-mcp"]
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/postgres-steward-mcp"]
           end
 
 release:
   github:
     owner: a-lafon
-    name: postgres-dba-mcp
+    name: postgres-steward-mcp
 
 changelog:
   sort: asc

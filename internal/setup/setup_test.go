@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgpassfile"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/skills"
+	"github.com/a-lafon/postgres-steward-mcp/skills"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -211,14 +211,14 @@ func TestPgpassKeyUsesDriverDefaults(t *testing.T) {
 func TestServerCommand(t *testing.T) {
 	env := func(v string) func(string) string {
 		return func(k string) string {
-			if k == "POSTGRES_DBA_MCP_LAUNCHER" {
+			if k == "POSTGRES_STEWARD_MCP_LAUNCHER" {
 				return v
 			}
 			return ""
 		}
 	}
 	cmd, err := serverCommand("0.5.0", env("npm"))
-	if err != nil || strings.Join(cmd, " ") != "npx -y postgres-dba-mcp@0.5.0" && runtime.GOOS != "windows" {
+	if err != nil || strings.Join(cmd, " ") != "npx -y postgres-steward-mcp@0.5.0" && runtime.GOOS != "windows" {
 		t.Errorf("npm: %v %v", cmd, err)
 	}
 	exe, _ := os.Executable()
@@ -288,11 +288,11 @@ func fakeCLI(t *testing.T, cli, body string) string {
 func TestRegisterCodexArguments(t *testing.T) {
 	dir := fakeCLI(t, "codex", "exit 0")
 	env := map[string]string{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/p"}
-	if err := registerCodex(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+	if err := registerCodex(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-steward-mcp@1.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "codex.log"))
-	if want := "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/d --env PGPASSFILE=/p -- npx -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
+	if want := "ARGS mcp add pg --env DATABASE_URI=postgres://u@h/d --env PGPASSFILE=/p -- npx -y postgres-steward-mcp@1.0.0\n"; string(b) != want {
 		t.Errorf("got %q, want %q", b, want)
 	}
 }
@@ -355,11 +355,11 @@ func TestRegisterCopilot(t *testing.T) {
 func TestRegisterGeminiArguments(t *testing.T) {
 	dir := fakeCLI(t, "gemini", "exit 0")
 	env := map[string]string{"DATABASE_URI": "postgres://u@h/d", "PGPASSFILE": "/p"}
-	if err := registerGemini(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+	if err := registerGemini(context.Background(), nil, "pg", env, []string{"npx", "-y", "postgres-steward-mcp@1.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
-	if want := "ARGS mcp add -s user --env=DATABASE_URI=postgres://u@h/d --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0\n"; string(b) != want {
+	if want := "ARGS mcp add -s user --env=DATABASE_URI=postgres://u@h/d --env=PGPASSFILE=/p pg npx -- -y postgres-steward-mcp@1.0.0\n"; string(b) != want {
 		t.Errorf("got %q, want %q", b, want)
 	}
 }
@@ -369,11 +369,11 @@ func TestRegisterGeminiArguments(t *testing.T) {
 func TestRegisterGeminiURIWithEqualsSign(t *testing.T) {
 	for _, uri := range []string{"postgres://u@h/d?sslmode=require&application_name=x", "postgres://h/d?sslmode=require"} {
 		dir := fakeCLI(t, "gemini", "exit 0")
-		if err := registerGemini(context.Background(), nil, "pg", map[string]string{"DATABASE_URI": uri, "PGPASSFILE": "/p"}, []string{"npx", "-y", "postgres-dba-mcp@1.0.0"}); err != nil {
+		if err := registerGemini(context.Background(), nil, "pg", map[string]string{"DATABASE_URI": uri, "PGPASSFILE": "/p"}, []string{"npx", "-y", "postgres-steward-mcp@1.0.0"}); err != nil {
 			t.Fatal(err)
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "gemini.log"))
-		if want := "ARGS mcp add -s user --env=PGPASSFILE=/p pg npx -- -y postgres-dba-mcp@1.0.0 " + uri + "\n"; string(b) != want {
+		if want := "ARGS mcp add -s user --env=PGPASSFILE=/p pg npx -- -y postgres-steward-mcp@1.0.0 " + uri + "\n"; string(b) != want {
 			t.Errorf("got %q, want %q", b, want)
 		}
 	}
@@ -577,6 +577,56 @@ func TestInstallSkillsRemovesTheOnesNoLongerShipped(t *testing.T) {
 		t.Error("the linked directory was emptied")
 	}
 	if !strings.Contains(out.String(), "removed pg-old-name, which this version no longer ships") {
+		t.Errorf("output:\n%s", out.String())
+	}
+}
+
+// The skills that setup wrote under the project's former name carry the old marker: they are replaced (or removed
+// when no longer shipped) like the ones carrying the new marker, and a copy under another name is still left alone.
+func TestInstallSkillsReplacesTheOnesWrittenUnderTheOldName(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "skills")
+	write := func(rel, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pg-slow-query/SKILL.md", "from 0.4")
+	write("pg-slow-query/"+oldMarker, "pg-slow-query 0.4.3\n")
+	write("pg-old-name/SKILL.md", "from 0.4")
+	write("pg-old-name/"+oldMarker, "pg-old-name 0.4.3\n")
+	write("my-incident/SKILL.md", "my edits")
+	write("my-incident/"+oldMarker, "pg-incident 0.4.3\n")
+	var out bytes.Buffer
+	s := &session{version: "1.2.3", out: &out, getenv: func(k string) string {
+		if k == "CODEX_HOME" {
+			return home
+		}
+		return ""
+	}}
+	if err := s.installSkills(findClient("codex")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "pg-slow-query", "SKILL.md")); string(b) == "from 0.4" {
+		t.Error("the skill written under the old name was not replaced")
+	}
+	if v, err := os.ReadFile(filepath.Join(dir, "pg-slow-query", marker)); err != nil || string(v) != "pg-slow-query 1.2.3\n" {
+		t.Errorf("new marker %q %v", v, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pg-slow-query", oldMarker)); err == nil {
+		t.Error("the old marker was kept")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pg-old-name")); err == nil {
+		t.Error("pg-old-name was kept")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "my-incident", "SKILL.md")); string(b) != "my edits" {
+		t.Error("the user's copy of a skill was removed")
+	}
+	if strings.Contains(out.String(), "kept your own") {
 		t.Errorf("output:\n%s", out.String())
 	}
 }

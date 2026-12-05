@@ -1,4 +1,4 @@
-// Command postgres-dba-mcp is an MCP server that gives an AI client bounded, compact access to one PostgreSQL database.
+// Command postgres-steward-mcp is an MCP server that gives an AI client bounded, compact access to one PostgreSQL database.
 package main
 
 import (
@@ -15,12 +15,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/httpx"
-	"github.com/a-lafon/postgres-dba-mcp/internal/role"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
-	"github.com/a-lafon/postgres-dba-mcp/internal/setup"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/httpx"
+	"github.com/a-lafon/postgres-steward-mcp/internal/role"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/setup"
 )
 
 // version is set at build time with -ldflags "-X main.version=<v>".
@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return 2
 	}
 	if cfg.ShowVersion {
-		_, _ = fmt.Fprintf(stdout, "postgres-dba-mcp %s\n", version)
+		_, _ = fmt.Fprintf(stdout, "postgres-steward-mcp %s\n", version)
 		return 0
 	}
 	d, err := db.New(cfg)
@@ -81,7 +81,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 	defer d.Close()
 
-	_, _ = fmt.Fprintf(stderr, "postgres-dba-mcp %s: target %s, access mode %s, transport %s\n",
+	_, _ = fmt.Fprintf(stderr, "postgres-steward-mcp %s: target %s, access mode %s, transport %s\n",
 		version, cfg.Redacted(), cfg.AccessMode, cfg.Transport)
 	if cfg.AccessMode == config.Unrestricted {
 		_, _ = fmt.Fprintln(stderr, "WARNING: unrestricted mode: tools can modify the database; use a read-only role or --access-mode=restricted outside development")
@@ -116,10 +116,10 @@ func requireObserver(ctx context.Context, d *db.DB) error {
 		return fmt.Errorf("cannot check the role: %w", err)
 	}
 	if a.ReadsAll {
-		return fmt.Errorf("role %s reads every table, those created later too (superuser or pg_read_all_data); the observer level reads none (postgres-dba-mcp role --help)", a.Role)
+		return fmt.Errorf("role %s reads every table, those created later too (superuser or pg_read_all_data); the observer level reads none (postgres-steward-mcp role --help)", a.Role)
 	}
 	if a.Readable > 0 {
-		return fmt.Errorf("%s; the observer level reads none (postgres-dba-mcp role --help)", a)
+		return fmt.Errorf("%s; the observer level reads none (postgres-steward-mcp role --help)", a)
 	}
 	return nil
 }

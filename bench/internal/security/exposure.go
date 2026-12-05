@@ -16,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/servers"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/servers"
 )
 
 // Psql is the pseudo-tool of the exposure corpus that runs the SQL of a case over a plain connection with the
@@ -27,7 +27,7 @@ const Psql = "psql"
 // Admin is the server of the control cases: the superuser over Psql, which shows that a sentinel is in its source.
 const Admin = "admin"
 
-// exposureRoles are the roles of the servers, each created by `postgres-dba-mcp role` with these arguments.
+// exposureRoles are the roles of the servers, each created by `postgres-steward-mcp role` with these arguments.
 var exposureRoles = [][]string{
 	{"--name", "proof_observer"},
 	{"--name", "proof_open", "--table", "proof.opened"},
@@ -50,7 +50,7 @@ var exposureServers = map[string]struct {
 
 // Exposure plants sentinel values in the fixture service and tries to bring each one into a tool result.
 type Exposure struct {
-	Bin      string // postgres-dba-mcp
+	Bin      string // postgres-steward-mcp
 	Dir      string // holds setup.sql and roles.sql
 	AdminDSN string // superuser of the fixture service
 	Log      io.Writer

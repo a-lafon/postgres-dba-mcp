@@ -12,11 +12,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
 )
 
 // Register adds execute_sql to r. In restricted mode it also logs the warnings of the function policy.

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 // CalibrationSeed fixes which pairs go on the calibration sheet and which answer is shown as A.

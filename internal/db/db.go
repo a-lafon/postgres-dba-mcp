@@ -19,14 +19,14 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
 )
 
 // MaxConns is the size of the connection pool: the most connections one server process opens.
 const MaxConns = 5
 
 const (
-	applicationName = "postgres-dba-mcp"
+	applicationName = "postgres-steward-mcp"
 	maxConnIdleTime = 5 * time.Minute
 	pingTimeout     = 5 * time.Second
 	connectTimeout  = 10 * time.Second

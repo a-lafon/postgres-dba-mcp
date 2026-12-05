@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
 )
 
 func parse(t *testing.T, args ...string) *config.Config {

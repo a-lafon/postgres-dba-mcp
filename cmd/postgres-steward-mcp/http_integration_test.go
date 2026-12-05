@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 // freePort returns a loopback port that was free a moment ago.

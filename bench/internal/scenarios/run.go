@@ -11,10 +11,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/mcpc"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/servers"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/tokens"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/mcpc"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/servers"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/tokens"
 )
 
 // Runs is the number of times each scenario runs per server.
@@ -167,7 +167,7 @@ func gradeCell(cell *results.N2Cell, name string, s Scenario, c Call, text strin
 	}
 }
 
-// Truncated reports whether a postgres-dba-mcp text signals a bound: a footer line (`-- ` prefix) that says
+// Truncated reports whether a postgres-steward-mcp text signals a bound: a footer line (`-- ` prefix) that says
 // `truncated`, with or without a planner estimate, or a shortened cell.
 func Truncated(text string) bool {
 	if strings.Contains(text, "…[+") {
@@ -183,7 +183,7 @@ func Truncated(text string) bool {
 
 // Recheck grades again, with the current checks, the response texts kept in OutDir for the cells of prev, which keep
 // their tokens, bytes and latencies. Cells that did not complete are left as they are. No server is called. A kept
-// text is an error for postgres-dba-mcp when it starts with `ERROR:`.
+// text is an error for postgres-steward-mcp when it starts with `ERROR:`.
 func (r *Runner) Recheck(ctx context.Context, prev []results.N2Row) ([]results.N2Row, error) {
 	all := All()
 	if len(prev) != len(all) {

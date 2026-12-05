@@ -14,10 +14,10 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
-// Trunc is the truncation a scenario is expected to trigger in postgres-dba-mcp.
+// Trunc is the truncation a scenario is expected to trigger in postgres-steward-mcp.
 type Trunc int
 
 // Truncation expectations.
@@ -52,7 +52,7 @@ type Scenario struct {
 	ID      string
 	Tool    string
 	Pagila  bool  // needs the Pagila tables
-	Trunc   Trunc // truncation expected from postgres-dba-mcp
+	Trunc   Trunc // truncation expected from postgres-steward-mcp
 	Prepare func(ctx context.Context, db *pgxpool.Pool) (Call, error)
 }
 
@@ -267,7 +267,7 @@ func details(id, table string, pagila bool, facts func(context.Context, *pgxpool
 }
 
 // rentalFacts are the columns, the primary key and index names, and the foreign keys of public.rental. A foreign
-// key reads `-> table(column)` in postgres-dba-mcp and is its constraint name in crystaldba.
+// key reads `-> table(column)` in postgres-steward-mcp and is its constraint name in crystaldba.
 func rentalFacts(ctx context.Context, db *pgxpool.Pool) ([]Fact, error) {
 	var facts []Fact
 	for _, q := range []string{
@@ -358,7 +358,7 @@ func explainAnalyze() Scenario {
 			return Call{}, fmt.Errorf("reference count: %w", err)
 		}
 		return Call{Args: map[string]any{"sql": q, "analyze": true}, Check: func(server, text string) Outcome {
-			// postgres-dba-mcp prints counts with Approx (2.5k), crystaldba prints them exactly.
+			// postgres-steward-mcp prints counts with Approx (2.5k), crystaldba prints them exactly.
 			facts := []Fact{{DBA: "actual rows ", Crystal: fmt.Sprintf("Rows: %d, Loops", n)}, {DBA: "execution ", Crystal: "Execution Time"},
 				{DBA: "(actual ", Crystal: "[Actual:"}, Same("Seq Scan")}
 			return Outcome{Missing: Missing(server, text, facts)}

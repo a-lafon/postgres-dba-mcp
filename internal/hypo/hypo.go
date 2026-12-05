@@ -2,7 +2,7 @@
 // their size. It always resets hypopg state before and after use, so nothing leaks to the next call.
 package hypo
 
-import "github.com/a-lafon/postgres-dba-mcp/internal/db"
+import "github.com/a-lafon/postgres-steward-mcp/internal/db"
 
 // Index is a hypothetical index. Table may be schema-qualified; Using "" means btree.
 type Index struct {

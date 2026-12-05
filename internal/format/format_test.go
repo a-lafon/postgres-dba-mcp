@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 )
 
 func cells(vals ...any) []Cell {
@@ -317,10 +317,10 @@ func TestError(t *testing.T) {
 		for _, kind := range []string{"table", "view", "materialized view", "foreign table"} {
 			err := fmt.Errorf("run: %w", &pgconn.PgError{Code: "42501", Message: "permission denied for " + kind + " Orders"})
 			want := "ERROR: permission denied for " + kind + " Orders (SQLSTATE 42501)\n" +
-				`HINT: role pgdba_observer may not read Orders. A DBA can open the whole table with GRANT SELECT ON "Orders" TO "pgdba_observer" ` +
-				"(schema-qualified, with USAGE on its schema; postgres-dba-mcp role --table prints both). " +
+				`HINT: role steward_observer may not read Orders. A DBA can open the whole table with GRANT SELECT ON "Orders" TO "steward_observer" ` +
+				"(schema-qualified, with USAGE on its schema; postgres-steward-mcp role --table prints both). " +
 				"The rows of that table will then be sent to the model provider with the tool results."
-			if got := Error(err, "pgdba_observer"); got != want {
+			if got := Error(err, "steward_observer"); got != want {
 				t.Errorf("Error() = %q, want %q", got, want)
 			}
 		}
@@ -338,10 +338,10 @@ func TestError(t *testing.T) {
 		}
 	})
 	t.Run("connection limit of the role", func(t *testing.T) {
-		ce := &db.ConnectError{Err: &pgconn.PgError{Code: "53300", Message: `too many connections for role "pgdba_observer"`}}
-		got := Error(fmt.Errorf("list: %w", ce), "pgdba_observer")
-		want := "\nHINT: each server instance opens up to 5 connections: the CONNECTION LIMIT of role pgdba_observer must be 5 times " +
-			`the number of instances that share it (ALTER ROLE "pgdba_observer" CONNECTION LIMIT <n>)`
+		ce := &db.ConnectError{Err: &pgconn.PgError{Code: "53300", Message: `too many connections for role "steward_observer"`}}
+		got := Error(fmt.Errorf("list: %w", ce), "steward_observer")
+		want := "\nHINT: each server instance opens up to 5 connections: the CONNECTION LIMIT of role steward_observer must be 5 times " +
+			`the number of instances that share it (ALTER ROLE "steward_observer" CONNECTION LIMIT <n>)`
 		if !strings.HasPrefix(got, "ERROR: cannot connect to the database: ") || !strings.HasSuffix(got, want) {
 			t.Errorf("Error() = %q", got)
 		}

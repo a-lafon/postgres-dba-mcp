@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 )
 
 const checkTimeout = 15 * time.Second
@@ -47,7 +47,7 @@ func check(ctx context.Context, dsn string) (report, error) {
 		return r, fmt.Errorf("parse database URI: %w", err)
 	}
 	// Like the server, send no setting at connection time: a transaction pooler refuses them there.
-	cc.RuntimeParams = map[string]string{"application_name": "postgres-dba-mcp setup"}
+	cc.RuntimeParams = map[string]string{"application_name": "postgres-steward-mcp setup"}
 	conn, err := pgx.ConnectConfig(ctx, cc)
 	if err != nil {
 		return r, &db.ConnectError{Err: err}

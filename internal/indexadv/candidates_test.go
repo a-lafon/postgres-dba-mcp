@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 func testTable(oid int64, schema, name string, cols ...string) *table {

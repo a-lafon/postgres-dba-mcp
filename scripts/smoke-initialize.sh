@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/smoke-initialize.sh <command...>
 # Starts the command with DATABASE_URI pointing at an unreachable database, sends `initialize` and
-# `notifications/initialized`, and requires an initialize result whose serverInfo.name is postgres-dba-mcp within
+# `notifications/initialized`, and requires an initialize result whose serverInfo.name is postgres-steward-mcp within
 # 5 seconds. It then calls execute_sql with a denied function and a syntax error: the parser refuses both before
 # any connection, so the artifact's parser is checked without a database. Exits 0 only if everything is answered.
 # Stdin stays open until the responses are read: the server stops reading at end of file and drops replies in flight.
@@ -48,7 +48,7 @@ fail() {
   exit 1
 }
 
-wait_for '"name":"postgres-dba-mcp"' || fail "no initialize response with serverInfo.name=postgres-dba-mcp"
+wait_for '"name":"postgres-steward-mcp"' || fail "no initialize response with serverInfo.name=postgres-steward-mcp"
 
 printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"execute_sql","arguments":{"sql":"SELECT pg_advisory_lock(1)"}}}' >&3
 printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"execute_sql","arguments":{"sql":"SELEC 1"}}}' >&3

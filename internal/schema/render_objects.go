@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 // cell makes a text cell; an absent value stays NULL.
