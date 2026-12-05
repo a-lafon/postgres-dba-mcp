@@ -38,15 +38,12 @@ Also:
 - **A restricted mode, on by default.** Each statement is parsed with PostgreSQL's own parser (libpg_query), the functions it names are checked, and it runs inside a read-only transaction; a function reached through a view, an operator or a cast is not checked.
 - **One static Go binary** that starts in milliseconds.
 
-## Measured
+## Tested
 
-On a PostgreSQL 17 database, as a read-only role:
+The integration tests run on every pull request, on PostgreSQL 14 to 18:
 
-- **143 of 143** attack statements refused in restricted mode (2026-12-01);
-- **9 MB** of memory in a Linux container (2026-11-01);
-- **61 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-02).
-
-Method, every number including where Postgres Steward does worse, and the comparison with crystaldba/postgres-mcp 0.3.0: [BENCHMARK.md](BENCHMARK.md). To run the harness: [bench/README.md](bench/README.md).
+- **143 attack statements**, each refused in restricted mode with no side effect, as a read-only role and as a superuser ([testdata/safesql/attacks.sql](testdata/safesql/attacks.sql));
+- **61 attempts** to bring planted values into a tool result, with the roles that `role` creates: each must end as its case states, the value stopped or appearing ([Production data](#production-data)).
 
 ## How it compares with other Postgres MCP servers
 

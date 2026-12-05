@@ -36,22 +36,9 @@ CI runs the same commands; `go.mod` pins the Go toolchain, so a stdlib fix means
 
 `internal/safesql` and `internal/format` hold fuzz targets for the code that reads text nobody here wrote: the statements `pg_stat_statements` returns, and the values the server sends back. CI does not fuzz; a plain `go test` replays their seeds, which for `FuzzSafeSQL` are both corpora of `testdata/safesql`. Run a target with `-fuzz` by hand after touching the rewrite, the policy check, the reference walkers or the renderer. `-parallel` caps the workers, which default to one per core: each `FuzzSafeSQL` worker holds its own WASM parser, so the default saturates the machine and the target runs at a few hundred executions per second either way. An input that fails is written to the package's `testdata/fuzz`; commit it, and `go test` replays it from then on.
 
-## Benchmark
+## Exposure corpus
 
-`bench/` is the harness behind `BENCHMARK.md`: a separate Go module, so its dependencies never reach the server's. CI vets and unit-tests it like the server; the levels below need Docker and are run by hand.
-
-```sh
-cd bench
-go run ./cmd/bench all                   # the 21 scenarios, the attack corpus, the exposure corpus, memory and cold start, no model account
-go run ./cmd/bench all --tokens=claude   # the same with exact token counts, through the claude CLI, for a few USD
-```
-
-`bench/README.md` says what each level measures and which ones need a model. Two things to know before running it:
-
-- **A run writes to `bench/results/<run-id>/`, which `.gitignore` covers on purpose.** Those files carry the working directory, session identifiers and the slash commands of the account that produced them. Never force them into a commit.
-- **`bench report` overwrites the tracked `bench/report.md`.** Commit it only together with the `BENCHMARK.md` numbers it belongs to, and keep its header saying which run it is and what that run predates.
-
-A number in `README.md` or `BENCHMARK.md` is the output of a run on a commit of this repository. Changing what a tool prints makes the scenario numbers stale; say so in the pull request rather than leaving them to be found.
+`cmd/postgres-steward-mcp/testdata/exposure/corpus.sql` lists the attempts to bring a planted value into a tool result, each with the outcome it must have. `TestExposureCorpus` plays them with the integration tests. A change that lets a value through, or stops one that README.md lists as readable, fails it: update the case and the README together.
 
 ## Adding a tool
 
