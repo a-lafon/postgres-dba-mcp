@@ -119,7 +119,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 | crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | The result is a Python dict (`summary`, `recommendations`, `query_impact`) with an internal `_langfuse_trace` by default. | A short text: a summary line, a CSV table `#,cost_change,size,ddl`, a `Per query:` line, the workload queries (literals and comments erased) and optional `Skipped:`, `<n> query text(s) hidden: grant pg_read_all_stats to <role> to analyze them` and time-budget lines. No trace. | Read the text. |
-| `method="llm"` calls OpenAI (`gpt-4o`) for one query. | `method` is still accepted (`dta`, `llm`), but `llm` is refused: `ERROR: method "llm" is not supported by postgres-steward-mcp; use "dta"`. There is no OpenAI dependency. | Use `method="dta"` or omit it. |
+| `method="llm"` calls OpenAI (`gpt-4o`) for one query. | The schema of `method` offers only `dta`, and `llm` is refused: `ERROR: method "llm" is not supported by postgres-steward-mcp; use "dta"`. There is no OpenAI dependency. | Use `method="dta"` or omit it. |
 | `max_index_size_mb` has no lower bound. | It must be at least 1. | None. |
 | The workload comes from `pg_stat_statements` for every database of the cluster, and a missing extension surfaces as a raw SQL error. | The workload is the current database, top-level statements only, with the same thresholds (at least 50 calls, mean time at least 5 ms, at most 100 statements). A missing `pg_stat_statements` or `hypopg` gives a clear error with the install hint. An empty workload is a normal result. | Install the extensions. |
 | Tables must have a manual `ANALYZE` (`last_analyze`). | `last_analyze` or `last_autoanalyze` is enough. | None. |
