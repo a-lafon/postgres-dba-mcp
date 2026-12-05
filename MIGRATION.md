@@ -75,6 +75,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 | `get_object_details` returns a Python dict: columns, constraints and indexes for tables and views, and a few fields for sequences and extensions. The constraint query does not match on the table, so a constraint of the same name on another table leaks in. A missing table returns the same shape with empty lists. | A compact text: header with the estimated rows and sizes, one line per column (type, `PK`, `NOT NULL`, default or identity, foreign key, comment), then foreign keys, indexes, checks, partitions, `referenced by` and triggers. Constraints are read by the table's OID, so none leak. Views show their definition. A missing or mistyped object is an error naming the object and its real kind. | Read the text. Do not parse a dict. |
 | Names with upper-case letters or special characters fail or are folded (crystaldba #109, #69). | Names are matched exactly, with no case folding, and printed as stored. | None. |
 | No bound on the details. | The text never exceeds `--max-bytes`, and ends with `-- truncated (<n>-byte limit)` when cut. | None. |
+| The descriptions are `List all schemas in the database`, `List objects in a schema` and `Show detailed information about a database object`. | Each says what the tool returns and which tool to call next. | None. |
 
 ## explain_query
 
@@ -90,7 +91,7 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 | A nested `EXPLAIN` fails in the server. | `ERROR: pass the query without EXPLAIN; use the analyze and verbose parameters instead`. | None. |
 | Errors are wrapped: `Error: Error executing explain plan: ...`. | Postgres errors come back through the common error format, with SQLSTATE, hint and position. | None. |
 | The output ends with the plan. | The output ends with a footer `-- plan, <duration>`, the wall time of the whole call. | None. |
-| The description ends after the cost estimates. | The description adds `Queries with $n parameters get a generic plan.` | None. |
+| The description ends after the cost estimates. | The description adds `Queries with $n parameters get a generic plan.`, what the result holds, and `For index recommendations, use analyze_query_indexes.` The description of `analyze` says that the query runs in a read-only transaction that is rolled back. | None. |
 
 ## get_top_queries
 
@@ -119,7 +120,8 @@ These flags did not exist in 0.3.0: `--tools`, `--max-rows`, `--max-rows-limit`,
 | crystaldba 0.3.0 | Postgres Steward | What to do |
 |---|---|---|
 | The result is a Python dict (`summary`, `recommendations`, `query_impact`) with an internal `_langfuse_trace` by default. | A short text: a summary line, a CSV table `#,cost_change,size,ddl`, a `Per query:` line, the workload queries (literals and comments erased) and optional `Skipped:`, `<n> query text(s) hidden: grant pg_read_all_stats to <role> to analyze them` and time-budget lines. No trace. | Read the text. |
-| `method="llm"` calls OpenAI (`gpt-4o`) for one query. | `method` is still accepted (`dta`, `llm`), but `llm` is refused: `ERROR: method "llm" is not supported by postgres-steward-mcp; use "dta"`. There is no OpenAI dependency. | Use `method="dta"` or omit it. |
+| `method="llm"` calls OpenAI (`gpt-4o`) for one query. | The schema of `method` offers only `dta`, and `llm` is refused: `ERROR: method "llm" is not supported by postgres-steward-mcp; use "dta"`. There is no OpenAI dependency. | Use `method="dta"` or omit it. |
+| The descriptions are `Analyze a list of (up to 10) SQL queries and recommend optimal indexes` and `Analyze frequently executed queries in the database and recommend optimal indexes`. | Each says which queries it reads, how indexes are priced, what the result holds, and when to use the other tool. | None. |
 | `max_index_size_mb` has no lower bound. | It must be at least 1. | None. |
 | The workload comes from `pg_stat_statements` for every database of the cluster, and a missing extension surfaces as a raw SQL error. | The workload is the current database, top-level statements only, with the same thresholds (at least 50 calls, mean time at least 5 ms, at most 100 statements). A missing `pg_stat_statements` or `hypopg` gives a clear error with the install hint. An empty workload is a normal result. | Install the extensions. |
 | Tables must have a manual `ANALYZE` (`last_analyze`). | `last_analyze` or `last_autoanalyze` is enough. | None. |

@@ -44,7 +44,7 @@ func listSchemasTool(cfg *config.Config, run readOnlyRunner) server.Tool {
 		Title: "List schemas",
 		Def: &mcp.Tool{
 			Name:        "list_schemas",
-			Description: "List all schemas in the database",
+			Description: "Lists the schemas of the database with their owner, type (user or system) and number of tables, user schemas first. Then call list_objects on a schema.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
 		},
 		Handler: func(ctx context.Context, args json.RawMessage) (string, error) {
