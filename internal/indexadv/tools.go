@@ -28,7 +28,7 @@ const (
 
 var (
 	sizeProperty   = map[string]any{"type": "integer", "default": defaultMaxMB, "description": "Max index size in MB"}
-	methodProperty = map[string]any{"type": "string", "enum": []string{"dta", "llm"}, "default": "dta", "description": "Method to use for analysis"}
+	methodProperty = map[string]any{"type": "string", "enum": []string{"dta"}, "default": "dta", "description": "Analysis method: dta, the only one supported"}
 
 	querySchema = mustJSON(map[string]any{
 		"type": "object",
