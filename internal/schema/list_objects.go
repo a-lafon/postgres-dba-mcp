@@ -70,7 +70,7 @@ func listObjectsTool(cfg *config.Config, run readOnlyRunner) server.Tool {
 		Title: "List objects",
 		Def: &mcp.Tool{
 			Name:        "list_objects",
-			Description: "List objects in a schema",
+			Description: "Lists the tables of a schema with their kind, estimated rows and size. Pass object_type for its views or sequences, or for the extensions of the database. Then call get_object_details on one object.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"schema_name":{"type":"string","description":"Schema name"},"object_type":` +
 				objectTypeSchema + `},"required":["schema_name"]}`),
 		},
