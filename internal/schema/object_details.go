@@ -113,7 +113,7 @@ func objectDetailsTool(cfg *config.Config, run readOnlyRunner) server.Tool {
 		Title: "Object details",
 		Def: &mcp.Tool{
 			Name:        "get_object_details",
-			Description: "Show detailed information about a database object",
+			Description: "Describes one table, view, sequence or extension. A table: estimated rows and size, its columns (type, key, NOT NULL, default, foreign key, comment), indexes, checks, partitions, the foreign keys that reference it, and triggers. A view: its columns and definition. A sequence or an extension: its settings.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"schema_name":{"type":"string","description":"Schema name"},` +
 				`"object_name":{"type":"string","description":"Object name"},"object_type":` + objectTypeSchema +
 				`},"required":["schema_name","object_name"]}`),

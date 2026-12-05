@@ -30,7 +30,7 @@ func TestUnknownArgument(t *testing.T) {
 func TestToolDefinition(t *testing.T) {
 	tool := listSchemasTool(parse(t), nil)
 	if tool.Group != "schema" || tool.Title != "List schemas" || tool.Def.Name != "list_schemas" ||
-		tool.Def.Description != "List all schemas in the database" {
+		tool.Def.Description != "Lists the schemas of the database with their owner, type (user or system) and number of tables, user schemas first. Then call list_objects on a schema." {
 		t.Errorf("tool = %+v", tool)
 	}
 }

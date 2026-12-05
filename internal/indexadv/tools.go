@@ -22,8 +22,12 @@ const (
 	maxQueries   = 10
 	mebibyte     = 1 << 20
 
-	queryToolDescription    = "Analyze a list of (up to 10) SQL queries and recommend optimal indexes"
-	workloadToolDescription = "Analyze frequently executed queries in the database and recommend optimal indexes"
+	queryToolDescription = "Recommends indexes for up to 10 SELECT queries: candidate btree indexes are priced as hypothetical indexes " +
+		"(hypopg) with the planner's estimates, and each recommendation comes with its CREATE INDEX, cost change and size. " +
+		"For the queries the database runs most, use analyze_workload_indexes."
+	workloadToolDescription = "Recommends indexes for the workload of the current database: the statements in pg_stat_statements run " +
+		"at least 50 times with a mean of 5 ms or more, priced like analyze_query_indexes. Needs the pg_stat_statements and hypopg " +
+		"extensions. For queries you choose, use analyze_query_indexes."
 )
 
 var (
