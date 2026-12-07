@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-lockup-dark.svg">
-    <img alt="Postgres Steward" src="assets/logo/logo-lockup-light.svg" height="280">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-mascot-dark.svg">
+    <img alt="Postgres Steward" src="assets/logo/logo-mascot-light.svg" height="200">
   </picture>
 </p>
 
