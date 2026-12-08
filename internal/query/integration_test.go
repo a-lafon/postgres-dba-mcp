@@ -4,6 +4,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -288,6 +289,19 @@ func TestBoundedRead(t *testing.T) {
 	}
 	if grown := after.TotalAlloc - before.TotalAlloc; grown > 16<<20 {
 		t.Errorf("Go heap allocated %d bytes during the call", grown)
+	}
+}
+
+// TestRowLargerThanTheDriverReads checks that a row over db.MaxRowBytes fails instead of being held whole, and that
+// the next call gets a working connection.
+func TestRowLargerThanTheDriverReads(t *testing.T) {
+	c := newClient(t, testpg.RO(t))
+	text, isErr := c.exec(t, fmt.Sprintf("SELECT repeat('x', %d)", db.MaxRowBytes+1))
+	if !isErr || !strings.Contains(text, "larger than 64 MiB") {
+		t.Fatalf("isError %v, text %q", isErr, text)
+	}
+	if got := c.ok(t, "SELECT 1 AS one"); !strings.Contains(got, "one\n1\n") {
+		t.Errorf("next call: %q", got)
 	}
 }
 

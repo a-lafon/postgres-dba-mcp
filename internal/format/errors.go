@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 
 	"github.com/a-lafon/postgres-dba-mcp/internal/db"
 )
@@ -100,7 +101,11 @@ func Error(err error, role string) string {
 	var ce *db.ConnectError
 	var pe *pgconn.PgError
 	var se *sqlError
+	var big *pgproto3.ExceededMaxBodyLenErr
 	switch {
+	case errors.As(err, &big):
+		out = fmt.Sprintf("ERROR: a row of the result is larger than %d MiB, more than the server reads in one piece "+
+			"(the cells are cut much shorter anyway); select a shorter expression, such as left(col, 10000)", db.MaxRowBytes>>20)
 	case errors.As(err, &ce):
 		out = "ERROR: " + ce.Error()
 		if errors.As(err, &pe) {

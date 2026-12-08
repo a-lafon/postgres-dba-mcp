@@ -31,6 +31,9 @@ const (
 	pingTimeout     = 5 * time.Second
 	connectTimeout  = 10 * time.Second
 	cleanupTimeout  = 5 * time.Second
+	// MaxRowBytes caps one message from the server, a result row included. The driver holds a row whole before
+	// any cell is cut, so without it one large value takes up to a gigabyte per connection.
+	MaxRowBytes = 64 << 20
 )
 
 // settingsSQL sets the session values for the current transaction only, so they hold behind any pooler.
@@ -132,6 +135,7 @@ func poolConfig(cfg *config.Config) (*pgxpool.Config, string, error) {
 		return nil, "", fmt.Errorf("parse database URI: %w", err)
 	}
 	pc.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	pc.ConnConfig.MaxProtocolMessageBodyLen = MaxRowBytes
 	// Only application_name travels in the startup packet: PgBouncer refuses the timeouts there, and
 	// refuses a search_path before 1.21. The user's search_path is kept and set per transaction.
 	searchPath := pc.ConnConfig.RuntimeParams["search_path"]
