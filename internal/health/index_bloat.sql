@@ -9,6 +9,9 @@ WITH btree_index_atts AS (
     JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
     JOIN pg_am ON pg_class.relam = pg_am.oid
     WHERE pg_am.amname = 'btree'
+        -- An expression key has no row in pg_stats of the table and would count as zero bytes wide: such an index
+        -- is left out, and index_unestimated.sql counts it.
+        AND pg_index.indexprs IS NULL
         -- A key column without a row in pg_stats (hidden from the role, or never analysed) would count as zero
         -- bytes wide and inflate the estimate: such an index is left out, and index_unestimated.sql counts it.
         AND NOT EXISTS (

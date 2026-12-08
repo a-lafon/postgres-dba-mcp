@@ -607,6 +607,27 @@ func TestBloatPartialStatistics(t *testing.T) {
 	}
 }
 
+// The estimate reads the width of a key from pg_stats of the table, which has none for an expression: such a key
+// would count as zero bytes wide and a fresh index would look bloated, so the index is counted as not estimated.
+func TestBloatExpressionIndex(t *testing.T) {
+	setVar(t, &bloatMinBytes, 1<<20)
+	name := testpg.TempDB(t)
+	a := admin(t, testpg.DSN(testpg.Admin(t), name))
+	exec(t, a, "CREATE TABLE public.t (id integer, email text)")
+	exec(t, a, "INSERT INTO public.t SELECT g, 'someone.' || g || '@example.com' FROM generate_series(1, 200000) g")
+	exec(t, a, "CREATE INDEX t_lower_idx ON public.t (id, lower(email))")
+	exec(t, a, "VACUUM ANALYZE public.t")
+	exec(t, a, "GRANT SELECT ON public.t TO pgdba_ro")
+
+	text, _ := callHealth(t, testpg.DSN(testpg.RO(t), name), str("index"))
+	if strings.Contains(text, "bloated: public.t_lower_idx") {
+		t.Errorf("fresh expression index reported as bloated:\n%s", text)
+	}
+	if want := "index        ! bloat not estimated for 1 index of 1.0 MB or more: an expression in their keys, whose width the estimate cannot read"; !hasLine(text, want) {
+		t.Errorf("missing %q in:\n%s", want, text)
+	}
+}
+
 // pg_sequences hides last_value both for a sequence never used and for one the role may not read: the first is
 // left out, the second is counted.
 func TestSequenceUnreadableCounted(t *testing.T) {

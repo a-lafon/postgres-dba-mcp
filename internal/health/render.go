@@ -116,6 +116,10 @@ func (r indexResult) render() section {
 		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: no statistics on their columns, run ANALYZE on their tables",
 			plural(r.Unanalysed, "index", "indexes"), format.Size(bloatMinBytes))})
 	}
+	if r.Expression > 0 {
+		s.items = append(s.items, item{"bloat not estimated", fmt.Sprintf("bloat not estimated for %s of %s or more: an expression in their keys, whose width the estimate cannot read",
+			plural(r.Expression, "index", "indexes"), format.Size(bloatMinBytes))})
+	}
 	if len(r.Unused) > 0 {
 		var total int64
 		for _, u := range r.Unused {
