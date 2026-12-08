@@ -12,10 +12,16 @@ WITH req AS (
                 THEN (SELECT coalesce(sum(pg_total_relation_size(pt.relid)), 0)::bigint FROM pg_partition_tree(c.oid) pt)
                 ELSE pg_total_relation_size(c.oid) END AS total_size,
            -- pg_statistic is written by ANALYZE itself; last_analyze is reported asynchronously up to PostgreSQL 14
-           -- but is still needed for an empty table, which ANALYZE leaves without pg_statistic rows.
-           (EXISTS (SELECT 1 FROM pg_stats ps WHERE ps.schemaname = ns.nspname AND ps.tablename = c.relname)
-            OR EXISTS (SELECT 1 FROM pg_stat_user_tables st
-                       WHERE st.relid = c.oid AND (st.last_analyze IS NOT NULL OR st.last_autoanalyze IS NOT NULL))) AS analyzed
+           -- but is still needed for an empty table, which ANALYZE leaves without pg_statistic rows. Autovacuum
+           -- analyzes the partitions of a partitioned table, never the table itself: one analyzed partition is enough.
+           EXISTS (SELECT 1
+                   FROM (SELECT c.oid AS relid UNION ALL
+                         SELECT pt.relid FROM pg_partition_tree(c.oid) pt WHERE c.relkind = 'p' AND pt.isleaf) r
+                   JOIN pg_class l ON l.oid = r.relid
+                   JOIN pg_namespace ln ON ln.oid = l.relnamespace
+                   WHERE EXISTS (SELECT 1 FROM pg_stats ps WHERE ps.schemaname = ln.nspname AND ps.tablename = l.relname)
+                      OR EXISTS (SELECT 1 FROM pg_stat_user_tables st
+                                 WHERE st.relid = l.oid AND (st.last_analyze IS NOT NULL OR st.last_autoanalyze IS NOT NULL))) AS analyzed
     FROM req
     JOIN pg_class c ON c.oid = to_regclass(CASE WHEN req.s = '' THEN quote_ident(req.n)
                                                 ELSE quote_ident(req.s) || '.' || quote_ident(req.n) END)
