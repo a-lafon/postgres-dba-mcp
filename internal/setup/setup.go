@@ -197,6 +197,17 @@ func (s *session) run(ctx context.Context) error {
 	if err := validate(bare); err != nil {
 		return err
 	}
+	// A client started from a desktop or an IDE does not inherit PGPASSWORD: it is taken as the password given, so it
+	// is stored or inlined, and kept from the driver, so that the checks test what the client will have.
+	if p := s.getenv("PGPASSWORD"); p != "" {
+		if password == "" && !s.opts.passwordStdin {
+			password = p
+			s.say("!", "PGPASSWORD is set: a client started outside this shell will not have it, so it is taken as the password")
+		}
+		if err := os.Unsetenv("PGPASSWORD"); err != nil {
+			return err
+		}
+	}
 	if s.opts.passwordStdin {
 		if password, err = s.line(""); err != nil {
 			return fmt.Errorf("read the password from standard input: %w", err)
