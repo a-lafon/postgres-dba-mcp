@@ -89,7 +89,7 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     directory: Casks
     homepage: https://github.com/a-lafon/postgres-steward-mcp
-    description: "Postgres MCP server for production: read-only diagnosis, bounded results"
+    description: "PostgreSQL MCP server you can point at production: the agent diagnoses, PostgreSQL keeps the rows"
     binaries: [postgres-steward-mcp]
     hooks:
       post:

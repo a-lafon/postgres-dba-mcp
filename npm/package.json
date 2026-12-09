@@ -1,7 +1,7 @@
 {
   "name": "postgres-steward-mcp",
   "version": "0.0.0",
-  "description": "Postgres MCP server for production: read-only diagnosis, bounded results",
+  "description": "PostgreSQL MCP server you can point at production: the agent diagnoses, PostgreSQL keeps the rows",
   "keywords": [
     "mcp",
     "mcp-server",
