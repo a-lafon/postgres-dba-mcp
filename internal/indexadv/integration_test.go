@@ -611,6 +611,25 @@ func TestPartitionedTableRecommended(t *testing.T) {
 	}
 }
 
+// Autovacuum analyzes the partitions of a partitioned table, never the table itself: analyzed partitions are enough.
+func TestPartitionedTableAnalyzedThroughItsPartitions(t *testing.T) {
+	name := tempDB(t, true,
+		"CREATE TABLE p (id int, k int, pad text) PARTITION BY RANGE (id)",
+		"CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (100001) WITH (autovacuum_enabled = false)",
+		"CREATE TABLE p2 PARTITION OF p FOR VALUES FROM (100001) TO (200001) WITH (autovacuum_enabled = false)",
+		"INSERT INTO p SELECT i, i % 50000, repeat('x', 50) FROM generate_series(1, 200000) i")
+	args := map[string]any{"queries": []string{"SELECT * FROM p WHERE k = 7"}}
+	text, isErr := call(t, testpg.DSN(testpg.RO(t), name), "analyze_query_indexes", args)
+	if !isErr || text != "ERROR: tables never analyzed: public.p; run ANALYZE on them first" {
+		t.Errorf("before ANALYZE: %v %q", isErr, text)
+	}
+	exec(t, testpg.DSN(testpg.Admin(t), name), "ANALYZE p1", "ANALYZE p2")
+	text, isErr = call(t, testpg.DSN(testpg.RO(t), name), "analyze_query_indexes", args)
+	if isErr || !strings.Contains(text, "CREATE INDEX ON public.p (k);") {
+		t.Errorf("partitions analyzed: %v\n%s", isErr, text)
+	}
+}
+
 // A query on another table that the picks leave unserved is named with the index that would serve it, even
 // though that index is refused for its small share of the workload.
 func TestUnservedQueryNamed(t *testing.T) {
