@@ -1,6 +1,9 @@
 package safesql
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestFunctionLocations checks that a denied call is found in every clause
 // the spec lists. A generic walk must not forget any.
@@ -87,5 +90,24 @@ func TestHasFuncCall(t *testing.T) {
 				t.Errorf("HasFuncCall(%q) = %v, want %v", tt.sql, got, tt.want)
 			}
 		})
+	}
+}
+
+// PostgreSQL 14 to 16 read this syntax as the call of a function of that name, which a user may have created, so
+// the gate must see it although the parser gives it nodes of its own.
+func TestFuncCallsSQLJSONSyntax(t *testing.T) {
+	tree, err := parseStatements(`SELECT json_value(x, '$'), json_query(x, '$'), json_exists(x, '$'), json(x), json_scalar(1),
+		json_serialize(x), json_array(1, 2), json_array(SELECT 1), json_object('a': 1), json_arrayagg(x), json_objectagg(k: x),
+		x IS JSON FROM t`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range funcCalls(tree[0]) {
+		got = append(got, c.full)
+	}
+	want := "json_value json_query json_exists json json_scalar json_serialize json_array json_array json_object json_arrayagg json_objectagg"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("got %v, want %s", got, want)
 	}
 }

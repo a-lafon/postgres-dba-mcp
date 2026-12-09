@@ -27,11 +27,16 @@ func HasFuncCall(sql string) bool {
 	return len(funcCalls(stmts)) > 0
 }
 
-// funcCalls returns every FuncCall anywhere under n, in source order. The
+// funcCalls returns every FuncCall anywhere under n, and the SQL/JSON and
+// MERGE syntax that older servers read as one (sqlJSONName), in source order. The
 // walk is generic on purpose: no clause can be forgotten.
 func funcCalls(n any) []call {
 	var calls []call
 	walk(n, func(key string, body map[string]any) {
+		if name := sqlJSONName(key, body); name != "" {
+			calls = append(calls, call{name: name, rawName: name, full: name, loc: firstLocation(body)})
+			return
+		}
 		if key != "FuncCall" {
 			return
 		}
@@ -60,6 +65,40 @@ func funcCalls(n any) []call {
 	})
 	sort.SliceStable(calls, func(i, j int) bool { return calls[i].loc < calls[j].loc })
 	return calls
+}
+
+// sqlJSONName returns the function name of a node the parser, which follows PostgreSQL 17, reads as SQL/JSON or MERGE
+// syntax: PostgreSQL 14 to 16 read some of these as the call of a function of that name, which a user may have
+// created. Empty for any other node.
+func sqlJSONName(key string, body map[string]any) string {
+	switch key {
+	case "JsonFuncExpr":
+		switch body["op"] {
+		case "JSON_VALUE_OP":
+			return "json_value"
+		case "JSON_QUERY_OP":
+			return "json_query"
+		case "JSON_EXISTS_OP":
+			return "json_exists"
+		}
+	case "JsonParseExpr":
+		return "json"
+	case "JsonScalarExpr":
+		return "json_scalar"
+	case "JsonSerializeExpr":
+		return "json_serialize"
+	case "JsonArrayConstructor", "JsonArrayQueryConstructor":
+		return "json_array"
+	case "JsonObjectConstructor":
+		return "json_object"
+	case "JsonArrayAgg":
+		return "json_arrayagg"
+	case "JsonObjectAgg":
+		return "json_objectagg"
+	case "MergeSupportFunc":
+		return "merge_action"
+	}
+	return ""
 }
 
 // implicitCalls returns the names PostgreSQL may read as the call of a function with one argument: every field of a

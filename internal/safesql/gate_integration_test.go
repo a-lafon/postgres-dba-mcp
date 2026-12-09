@@ -39,6 +39,8 @@ func TestGate(t *testing.T) {
 		`CREATE FUNCTION gate_off_path.gate_hidden() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
 		`CREATE FUNCTION gate_path.gate_definer() RETURNS int LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT 1'`,
 		`CREATE FUNCTION gate_path.gate_definer_volatile() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'`,
+		// PostgreSQL 16 and older call this function for json_value(x, '$'), which the parser reads as SQL/JSON syntax.
+		`CREATE FUNCTION gate_path.json_value(a text, b text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT a'`,
 		// Names written as fields: (expr).f calls f(expr) when there is no field f.
 		`CREATE FUNCTION gate_path.gate_field(t text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS 'SELECT t'`,
 		`CREATE FUNCTION gate_path.gate_field_defaults(a text, b int DEFAULT 1, c int DEFAULT 2) RETURNS text LANGUAGE sql AS 'SELECT a'`,
@@ -100,6 +102,8 @@ func TestGate(t *testing.T) {
 		{name: "security definer", sql: "SELECT gate_definer()", wantErr: "gate_definer() is SECURITY DEFINER, so it runs with the rights of its owner"},
 		{name: "security definer, only planned", sql: "SELECT gate_definer()", planned: true, wantErr: "gate_definer() is SECURITY DEFINER"},
 		{name: "volatile security definer gets the definer refusal", sql: "SELECT gate_definer_volatile()", wantErr: "gate_definer_volatile() is SECURITY DEFINER"},
+		{name: "SQL/JSON syntax that older servers read as a call", sql: "SELECT json_value('a', '$')", wantErr: "json_value() is SECURITY DEFINER"},
+		{name: "SQL/JSON syntax that reaches no user function", sql: "SELECT json_scalar(1), json_array(1, 2)"},
 		{name: "user allow wins over the definer refusal", sql: "SELECT gate_definer()", allow: []string{"gate_definer"}},
 		{name: "denied built-in written as a field", sql: "SELECT (42::bigint).pg_try_advisory_lock", wantErr: "function pg_try_advisory_lock() is not allowed (written alias.pg_try_advisory_lock"},
 		{name: "denied built-in, any field of a chain", sql: "SELECT (42::bigint).pg_try_advisory_lock.text", wantErr: "function pg_try_advisory_lock() is not allowed"},
