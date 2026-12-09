@@ -171,6 +171,7 @@ Where the password is:
 
 - By default the client configurations, and the entry that `--print` prints, hold no password: the server reads it from the [pgpass file](#credentials-outside-the-uri), readable by you only. Keep that form, above all in a file that is committed or shared, such as a project-level `.mcp.json`.
 - With `--inline`, or if you decline the pgpass file, the password is in the configuration or the printed entry, in plain text, and `setup` says so. Keep that for a machine where the pgpass file cannot be used, never for a file you commit.
+- A password in `PGPASSWORD` is taken like one written in the URI, and stored the same way: a client started from a desktop or an IDE does not see that variable.
 - Either way, an agent that has a shell and runs as you can read the password: what it can then do is decided by the [role](#read-only-role), so give the server a role that can only read.
 
 ### Any other client

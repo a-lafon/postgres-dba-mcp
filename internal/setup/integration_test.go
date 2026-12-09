@@ -99,6 +99,25 @@ func TestSetupStoresThePasswordInPgpass(t *testing.T) {
 	}
 }
 
+// A client started from a desktop or an IDE does not inherit PGPASSWORD: setup stores it like a password it was
+// given, instead of registering an entry that connects only from this shell.
+func TestSetupStoresPGPASSWORD(t *testing.T) {
+	dir := fakeClients(t)
+	bare, pw := split(t)
+	t.Setenv("PGPASSWORD", pw)
+	var out, errOut bytes.Buffer
+	args := []string{"--client=codex", "--no-skills", bare}
+	if code := Run(context.Background(), args, "1.2.3", env(dir), strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("code %d\n%s%s", code, out.String(), errOut.String())
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "pgpass")); err != nil || !strings.HasSuffix(string(b), ":"+pw+"\n") {
+		t.Errorf("pgpass %q %v", b, err)
+	}
+	if log := readLog(t, dir, "codex"); !strings.Contains(log, "DATABASE_URI="+bare+" ") || strings.Contains(log, ":"+pw+"@") {
+		t.Errorf("codex log:\n%s", log)
+	}
+}
+
 func TestSetupInlineNoSkillsOneClient(t *testing.T) {
 	dir := fakeClients(t)
 	var out, errOut bytes.Buffer
