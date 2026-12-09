@@ -1,7 +1,7 @@
 {
   "name": "postgres-steward-mcp",
   "version": "0.0.0",
-  "description": "PostgreSQL MCP server you can point at production: the agent diagnoses, PostgreSQL keeps the rows",
+  "description": "PostgreSQL MCP server you can point at production: your agent reads what you open to it",
   "keywords": [
     "mcp",
     "mcp-server",
