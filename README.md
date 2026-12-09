@@ -7,8 +7,7 @@
 
 <h1 align="center">Postgres Steward</h1>
 
-<p align="center"><strong>The PostgreSQL MCP server you can point at production</strong><br>
-Your agent reads what you open to it. PostgreSQL enforces the rest.</p>
+<p align="center"><strong>The PostgreSQL MCP server you can point at production</strong></p>
 
 <p align="center"><a href="https://glama.ai/mcp/servers/a-lafon/postgres-steward-mcp"><img alt="a-lafon/postgres-steward-mcp MCP server" src="https://glama.ai/mcp/servers/a-lafon/postgres-steward-mcp/badges/score.svg"></a></p>
 
