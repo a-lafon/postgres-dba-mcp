@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"os/user"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,7 +27,8 @@ import (
 const MaxConns = 5
 
 const (
-	applicationName = "postgres-steward-mcp"
+	// serverName starts the application_name of every session of the server.
+	serverName      = "postgres-steward-mcp"
 	maxConnIdleTime = 5 * time.Minute
 	pingTimeout     = 5 * time.Second
 	connectTimeout  = 10 * time.Second
@@ -36,15 +38,44 @@ const (
 	MaxRowBytes = 64 << 20
 )
 
-// settingsSQL sets the session values for the current transaction only, so they hold behind any pooler.
+// ApplicationName returns the application_name of the server's sessions for the startup parameters of a
+// connection URI: serverName, then who runs the server, so that pg_stat_activity and the logs say whose agent a
+// session is. That name is the application_name of the URI (or PGAPPNAME) when there is one, otherwise the system
+// account of the process. The client declares it and PostgreSQL does not check it: only a role per person is
+// verified. The name is written into settingsSQL as a literal, so it keeps letters, digits, ".", "_" and "-" only;
+// the rest becomes "_", and PostgreSQL keeps 63 bytes.
+func ApplicationName(params map[string]string) string {
+	who := params["application_name"]
+	if who == "" {
+		if u, err := user.Current(); err == nil {
+			// Windows writes DOMAIN\user.
+			who = u.Username[strings.LastIndexByte(u.Username, '\\')+1:]
+		}
+	}
+	if who == "" {
+		return serverName
+	}
+	who = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
+			return r
+		}
+		return '_'
+	}, who)
+	return (serverName + "/" + who)[:min(len(serverName)+1+len(who), 63)]
+}
+
+// settingsSQL returns the statement that sets the session values for the current transaction only, so they hold
+// behind any pooler, for the application name app.
 // application_name is set again: behind PgBouncer, the DISCARD ALL of afterRelease resets it to the value the
-// server connection started with, and PgBouncer keeps that value for the client.
+// server connection started with, and PgBouncer keeps that value for the client. It is a literal on the first
+// line, not a parameter, so that a server that logs statements shows it on the log line that opens each transaction.
 // $1 is the statement timeout in milliseconds. standard_conforming_strings is forced on because the parser
 // assumes it: off, the server reads \' as an escaped quote and the two disagree on where a string ends.
 // client_encoding is forced to UTF8 for the same reason: the parser reads UTF-8, and under SJIS, BIG5, GBK or
 // GB18030 the server reads a byte of a UTF-8 character and the \ after it as one character.
-const settingsSQL = `SELECT set_config('statement_timeout', $1, true),
-  set_config('application_name', '` + applicationName + `', true),
+func settingsSQL(app string) string {
+	return `SELECT set_config('application_name', '` + app + `', true),
+  set_config('statement_timeout', $1, true),
   set_config('lock_timeout', '10s', true),
   set_config('idle_in_transaction_session_timeout', '60s', true),
   set_config('TimeZone', 'UTC', true),
@@ -53,6 +84,7 @@ const settingsSQL = `SELECT set_config('statement_timeout', $1, true),
   set_config('bytea_output', 'hex', true),
   set_config('standard_conforming_strings', 'on', true),
   set_config('client_encoding', 'UTF8', true)`
+}
 
 // searchPathSQL extends settingsSQL when the connection URI carried a search_path.
 // $2 is that value; it is set per transaction, because PgBouncer before 1.21 refuses
@@ -107,6 +139,8 @@ type DB struct {
 	cfg  *config.Config
 	// searchPath is what the connection URI asked for, empty when it asked for nothing.
 	searchPath string
+	// settings is settingsSQL for the application name of this server.
+	settings string
 
 	mu          sync.Mutex
 	info        *Info
@@ -151,7 +185,7 @@ func poolConfig(cfg *config.Config) (*pgxpool.Config, string, error) {
 			logf("database URI: %q is ignored: a server setting cannot travel in the connection, because a transaction pooler refuses it there", k)
 		}
 	}
-	pc.ConnConfig.RuntimeParams = map[string]string{"application_name": applicationName}
+	pc.ConnConfig.RuntimeParams = map[string]string{"application_name": ApplicationName(pc.ConnConfig.RuntimeParams)}
 	if pc.ConnConfig.ConnectTimeout == 0 {
 		pc.ConnConfig.ConnectTimeout = connectTimeout
 	}
@@ -171,6 +205,7 @@ func New(cfg *config.Config) (*DB, error) {
 		return nil, err
 	}
 	d := &DB{cfg: cfg, searchPath: searchPath, auditDone: make(chan struct{})}
+	d.settings = settingsSQL(pc.ConnConfig.RuntimeParams["application_name"])
 	pc.AfterRelease = d.afterRelease
 	d.pool, err = pgxpool.NewWithConfig(context.Background(), pc)
 	if err != nil {
@@ -347,7 +382,7 @@ func (d *DB) begin(ctx context.Context, c *pgxpool.Conn, readOnly bool) (tx, err
 	}
 	t := tx{pt}
 	ms := max(1, int64(math.Ceil(float64(d.cfg.StatementTimeout)/float64(time.Millisecond))))
-	sql, args := settingsSQL, []any{strconv.FormatInt(ms, 10)}
+	sql, args := d.settings, []any{strconv.FormatInt(ms, 10)}
 	if d.searchPath != "" {
 		sql, args = sql+searchPathSQL, append(args, d.searchPath)
 	}

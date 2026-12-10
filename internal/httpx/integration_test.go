@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 	"github.com/a-lafon/postgres-steward-mcp/internal/schema"
 	"github.com/a-lafon/postgres-steward-mcp/internal/server"
 	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
@@ -143,7 +144,7 @@ func TestFiftyConcurrentCalls(t *testing.T) {
 		most := 0
 		for {
 			var n int
-			if err := admin.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-steward-mcp' AND datname = $1", dbname).Scan(&n); err == nil && n > most {
+			if err := admin.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = $2 AND datname = $1", dbname, db.ApplicationName(nil)).Scan(&n); err == nil && n > most {
 				most = n
 			}
 			select {

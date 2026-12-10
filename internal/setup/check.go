@@ -35,6 +35,8 @@ type report struct {
 	createIn           []string // schemas the role may create objects in
 	statements, hypopg bool
 	warnings           []string // the server's own role audit
+	app                string   // the application_name of the server's sessions
+	appGiven           bool     // the URI or PGAPPNAME names who runs the server
 }
 
 // check connects with dsn and reads the report, in a read-only transaction.
@@ -46,6 +48,7 @@ func check(ctx context.Context, dsn string) (report, error) {
 	if err != nil {
 		return r, fmt.Errorf("parse database URI: %w", err)
 	}
+	r.app, r.appGiven = db.ApplicationName(cc.RuntimeParams), cc.RuntimeParams["application_name"] != ""
 	// Like the server, send no setting at connection time: a transaction pooler refuses them there.
 	cc.RuntimeParams = map[string]string{"application_name": "postgres-steward-mcp setup"}
 	conn, err := pgx.ConnectConfig(ctx, cc)
@@ -85,6 +88,11 @@ func (s *session) printReport(r report) {
 	for _, w := range r.warnings {
 		s.say("!", "%s", w)
 	}
+	hint := ""
+	if !r.appGiven {
+		hint = ", after the system account; add ?application_name=<name> to the URI to choose the name"
+	}
+	s.say("✓", "PostgreSQL will show the server's sessions as %s%s", r.app, hint)
 	if !r.statements {
 		s.say("!", "pg_stat_statements is not installed: get_top_queries and analyze_workload_indexes will not work (skills pg-index-audit and pg-slow-query lose part of their steps)")
 	}

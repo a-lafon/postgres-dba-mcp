@@ -143,6 +143,7 @@ Database URI (postgres://user@host:5432/db): postgres://steward_ro@db.example.co
 Password:
 ✓ Connected to PostgreSQL 17.6 as steward_ro
 ✓ Role steward_ro can only read
+✓ PostgreSQL will show the server's sessions as postgres-steward-mcp/alice, after the system account; add ?application_name=<name> to the URI to choose the name
 Configure Claude Code and Codex? [Y/n]
 Store the password in ~/.pgpass? [Y/n]
 Install the 4 DBA skills? [Y/n]
@@ -182,6 +183,7 @@ $ npx -y postgres-steward-mcp setup --print postgres://steward_ro@db.example.com
 Password:
 ✓ Connected to PostgreSQL 17.6 as steward_ro
 ✓ Role steward_ro can only read
+✓ PostgreSQL will show the server's sessions as postgres-steward-mcp/alice, after the system account; add ?application_name=<name> to the URI to choose the name
 Store the password in ~/.pgpass? [Y/n]
 ✓ Password stored in ~/.pgpass (readable by you only)
 ✓ Nothing registered. Add this entry to the MCP configuration of your client:
@@ -421,6 +423,7 @@ The script runs in one transaction. It:
 - grants `pg_read_all_stats`. Removing that line is the strict setting: PostgreSQL then hides the query texts and session details of other roles, and slow-query analysis is lost (see below);
 - grants `SELECT` on the existing sequences of every schema, and on the sequences that today's table owners create later, so that the sequence check of `analyze_db_health` can read `last_value`. A sequence is a counter, not table rows. It is one separate block; without it, the check reports `! <n> sequences not checked`. Run by a role that is not a superuser, as on a managed service, a grant that role may not give (a sequence, or the future sequences of an owner, that it has no right over) is skipped with a `NOTICE` naming it, and the rest of the script still runs;
 - sets `default_transaction_read_only = on` and `statement_timeout = '30s'` for the role. These are defaults a session can change, not protections;
+- sets `log_statement = 'all'` for the role, so that PostgreSQL logs every statement the role runs ([Who did what](#who-did-what)). Unlike the two defaults above, a session cannot change it. It is one separate block: remove it to log nothing more. Run by a role that may not set `log_statement`, it is skipped with a `WARNING`;
 - with `--table schema.table`, repeatable, grants `USAGE` on the schema and `SELECT` on the whole table. Names are taken as the catalog writes them, case included. Column grants are not generated. On a table under row-level security the grant is not enough: the role is created `NOBYPASSRLS`, so it reads only the rows a policy opens to it, and none when no policy applies to it. The script creates no policy, and the startup log still counts the table among those the role reads.
 
 It grants no write privilege of any kind.
@@ -451,6 +454,45 @@ After the first connection the server logs on stderr what the role reads, `role 
 It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
 
 With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role is a superuser or a member of `pg_read_all_data`, when it can read at least one user table or view, or when it cannot check. A table or view counts when the role, or a role it can switch to with `SET ROLE`, has `SELECT` on it or on one of its columns, with or without `USAGE` on its schema: `pg_stats` shows the most common values of every table the role may select from. The objects of an extension count too, except those every role or `pg_monitor` may read, such as the `pg_stat_statements` view.
+
+## Who did what
+
+PostgreSQL verifies one thing about a session: the role it logged in with. So there are two levels.
+
+**Declared: the application name.** Every session of the server carries the application name `postgres-steward-mcp/<name>`. The name is the system account of whoever runs the server, or the `application_name` of the URI when it has one (`PGAPPNAME` works too):
+
+```sh
+DATABASE_URI="postgres://steward_ro@db.example.com:5432/app?application_name=alice"
+```
+
+It keeps letters, digits, `.`, `_` and `-`, any other character becomes `_`, and the whole is cut at 63 bytes. There is nothing to install and `setup` asks nothing: it prints the name. PostgreSQL shows it in `pg_stat_activity`, and so does whatever reads that view: `analyze_locks`, or Performance Insights on Amazon RDS. People who share one role are told apart, and `analyze_locks` lists the open transactions of the server that another person runs.
+
+PostgreSQL does not check this name: whoever holds the credentials of the role can declare another one, with this server or with `psql`. It says whose agent ran a statement among people who do not lie about it. In a Docker container and with the [HTTP transports](#http-transport), the system account is the one the server runs as, not a person: give the name in the URI.
+
+**Verified: one role per person.** Create one role per person, `role --name steward_alice`, each with its own password. PostgreSQL then verifies who connects. The role is in PostgreSQL's log wherever `log_line_prefix` has `%u`, in `pg_stat_activity` and in `pg_stat_statements`, and no client can declare another. `CONNECTION LIMIT 5` then holds per person. To take someone's access away: `ALTER ROLE steward_alice NOLOGIN`, then end their open sessions. To open the same tables to several people, grant them to a group instead of passing `--table` for each person:
+
+```sql
+CREATE ROLE steward_finance NOLOGIN;
+GRANT USAGE ON SCHEMA public TO steward_finance;
+GRANT SELECT ON public.orders, public.invoices TO steward_finance;
+GRANT steward_finance TO steward_alice, steward_bob;
+```
+
+At startup the server then warns that the role is a member of `steward_finance`, and counts the tables it reads through it.
+
+**What PostgreSQL logs.** The script of [`role`](#read-only-role) sets `log_statement = 'all'` on the role: PostgreSQL writes every statement the role runs to its own log, whether it comes from the server or from any other client. A session cannot switch that off, because only a superuser sets `log_statement`. The server starts each transaction with a statement that holds its application name, so the log says who ran what even where `log_line_prefix` has no `%a`, as with the default of Amazon RDS (`%t:%r:%u@%d:[%p]:`):
+
+```
+LOG:  statement: begin read only
+LOG:  execute <unnamed>: SELECT set_config('application_name', 'postgres-steward-mcp/alice', true),
+	  set_config('statement_timeout', $1, true),
+	  …
+LOG:  execute <unnamed>: DECLARE steward_cursor NO SCROLL CURSOR FOR SELECT * FROM public.orders WHERE status = 'late'
+```
+
+The lines of one transaction share a process id (`%p`). The server's own reads of the catalog are logged with the rest.
+
+That log holds the statements whole, values included. It is the log of your database: nothing of it is a tool result, and nothing of it goes to the model provider. For a role created before 1.0, run `ALTER ROLE <role> SET log_statement = 'all'` as a superuser.
 
 ## Production data
 
@@ -553,7 +595,7 @@ Tools belong to a group, which `--tools` can switch off.
 - `analyze_db_health` (health): check indexes, connections, vacuum and dead rows, sequences, replication, cache hit rates and constraints, and report the problems only.
 - `analyze_query_indexes` (index): recommend indexes for up to 10 given queries.
 - `analyze_workload_indexes` (index): recommend indexes for the frequent slow statements of `pg_stat_statements`. The workload query lines are shown with their literals and comments erased.
-- `analyze_locks` (locks): report the lock waits in progress of the current database, one row per blocked session and direct blocker, with the root of each chain, the lock and the durations. `waiting` is the age of the blocked statement, an upper bound on the wait, because PostgreSQL records no start time for a lock wait. It only reads; it never cancels or terminates a session. With nothing waiting it answers `-- no lock wait in progress`. A second table follows, under `-- open transactions, oldest first`: every session of the current database with an open transaction except the server's own (its role under its application name, `postgres-steward-mcp`), with its pid, user, application, state, transaction and query ages, wait event and query. Query texts in both tables have their literals and comments erased. Without `pg_read_all_stats` it still reports the pids and the locks, but the durations, states and query texts of other roles' sessions come back as `\N`, and their open transactions are counted, not listed.
+- `analyze_locks` (locks): report the lock waits in progress of the current database, one row per blocked session and direct blocker, with the root of each chain, the lock and the durations. `waiting` is the age of the blocked statement, an upper bound on the wait, because PostgreSQL records no start time for a lock wait. It only reads; it never cancels or terminates a session. With nothing waiting it answers `-- no lock wait in progress`. A second table follows, under `-- open transactions, oldest first`: every session of the current database with an open transaction except the server's own (its role under its own application name; the server that another person runs under the same role is listed, see [Who did what](#who-did-what)), with its pid, user, application, state, transaction and query ages, wait event and query. Query texts in both tables have their literals and comments erased. Without `pg_read_all_stats` it still reports the pids and the locks, but the durations, states and query texts of other roles' sessions come back as `\N`, and their open transactions are counted, not listed.
 
 Hypothetical indexes and the index tools need the `hypopg` extension; `get_top_queries` and `analyze_workload_indexes` need `pg_stat_statements` (also listed in `shared_preload_libraries`).
 

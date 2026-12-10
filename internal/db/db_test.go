@@ -61,6 +61,26 @@ func testCfg(t testing.TB, dsn string, flags ...string) *config.Config {
 	return cfg
 }
 
+// The name ends up in a SQL literal and in application_name, which PostgreSQL cuts at 63 bytes.
+func TestApplicationName(t *testing.T) {
+	for who, want := range map[string]string{
+		"alice":                  "postgres-steward-mcp/alice",
+		"Jean.Dupont-2_x":        "postgres-steward-mcp/Jean.Dupont-2_x",
+		"o'brien; DROP":          "postgres-steward-mcp/o_brien__DROP",
+		"élodie martin":          "postgres-steward-mcp/_lodie_martin",
+		`a\b/c`:                  "postgres-steward-mcp/a_b_c",
+		strings.Repeat("n", 100): "postgres-steward-mcp/" + strings.Repeat("n", 42),
+	} {
+		if got := ApplicationName(map[string]string{"application_name": who}); got != want {
+			t.Errorf("ApplicationName(%q) = %q, want %q", who, got, want)
+		}
+	}
+	// Without a name in the URI it is the system account of the process, or the server name alone.
+	if got := ApplicationName(nil); !regexp.MustCompile(`^postgres-steward-mcp(/[A-Za-z0-9._-]+)?$`).MatchString(got) || len(got) > 63 {
+		t.Errorf("ApplicationName(nil) = %q", got)
+	}
+}
+
 func TestPoolConfig(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -70,7 +90,7 @@ func TestPoolConfig(t *testing.T) {
 		{"default connect timeout", "postgres://u@h/db", 10 * time.Second},
 		{"URI connect_timeout kept", "postgres://u@h/db?connect_timeout=3", 3 * time.Second},
 		{"pool parameters overridden", "postgres://u@h/db?pool_max_conns=50&pool_min_conns=10&pool_max_conn_idle_time=1h", 10 * time.Second},
-		{"startup parameters dropped", "postgres://u@h/db?statement_timeout=1&application_name=x", 10 * time.Second},
+		{"startup parameters dropped, application_name kept as who runs the server", "postgres://u@h/db?statement_timeout=1&application_name=x", 10 * time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,8 +101,12 @@ func TestPoolConfig(t *testing.T) {
 			if pc.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeExec {
 				t.Errorf("exec mode = %v, want QueryExecModeExec", pc.ConnConfig.DefaultQueryExecMode)
 			}
-			if got := pc.ConnConfig.RuntimeParams; len(got) != 1 || got["application_name"] != "postgres-steward-mcp" {
-				t.Errorf("RuntimeParams = %v, want only application_name=postgres-steward-mcp", got)
+			want := ApplicationName(nil)
+			if strings.Contains(tt.dsn, "application_name=x") {
+				want = "postgres-steward-mcp/x"
+			}
+			if got := pc.ConnConfig.RuntimeParams; len(got) != 1 || got["application_name"] != want {
+				t.Errorf("RuntimeParams = %v, want only application_name=%s", got, want)
 			}
 			if pc.MaxConns != 5 || pc.MinConns != 0 || pc.MinIdleConns != 0 {
 				t.Errorf("conns max/min/minIdle = %d/%d/%d, want 5/0/0", pc.MaxConns, pc.MinConns, pc.MinIdleConns)

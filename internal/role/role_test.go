@@ -28,6 +28,7 @@ func TestObserverScript(t *testing.T) {
 		"-- Defaults a session can change, not protections",
 		"\nALTER ROLE steward_observer SET default_transaction_read_only = on;\n",
 		"\nALTER ROLE steward_observer SET statement_timeout = '30s';\n",
+		"\n  ALTER ROLE steward_observer SET log_statement = 'all';\nEXCEPTION WHEN insufficient_privilege THEN\n  RAISE WARNING 'log_statement not set: %;",
 		"format('GRANT SELECT ON SEQUENCE %s TO steward_observer', s)",
 		"EXCEPTION WHEN insufficient_privilege THEN",
 		"ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT SELECT ON SEQUENCES TO steward_observer",

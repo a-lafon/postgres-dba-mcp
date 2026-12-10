@@ -108,6 +108,16 @@ func TestRoleObserver(t *testing.T) {
 	if err := c.QueryRow(ctx, "SELECT current_setting('default_transaction_read_only'), current_setting('statement_timeout')").Scan(&ro, &timeout); err != nil || ro != "on" || timeout != "30s" {
 		t.Errorf("defaults = %q %q, %v", ro, timeout, err)
 	}
+	// Its statements are logged, and unlike the two defaults above a session cannot change that.
+	var logged string
+	if err := c.QueryRow(ctx, "SHOW log_statement").Scan(&logged); err != nil || logged != "all" {
+		t.Errorf("log_statement = %q, %v", logged, err)
+	}
+	for _, s := range []string{"SET log_statement = 'none'", "SELECT set_config('log_statement', 'none', true)"} {
+		if _, err := c.Exec(ctx, s); err == nil || !strings.Contains(err.Error(), "42501") {
+			t.Errorf("%s: err = %v, want SQLSTATE 42501", s, err)
+		}
+	}
 	if _, err := c.Exec(ctx, "SET default_transaction_read_only = off"); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +231,8 @@ func TestRoleWithoutSuperuser(t *testing.T) {
 	}
 
 	got := strings.Join(notices, "\n")
-	for _, want := range []string{"public.theirs", owner} {
+	// A CREATEROLE administrator may not set log_statement: skipped with a WARNING, like a refused grant.
+	for _, want := range []string{"public.theirs", owner, "log_statement not set"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no notice names %s: %q", want, notices)
 		}
