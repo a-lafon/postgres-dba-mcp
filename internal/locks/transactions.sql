@@ -10,6 +10,10 @@ SELECT
     usename::text AS usename,
     application_name,
     state,
+    -- With the pid it names one transaction: a command that carries both does nothing once that transaction is
+    -- over, even if the pid was given to another session since. The session time zone is UTC, so the text reads
+    -- back as the same instant under any setting.
+    xact_start::text AS tx_start,
     (now() - xact_start)::interval(0)::text AS tx_age,
     (now() - query_start)::interval(0)::text AS query_age,
     wait_event_type || ': ' || wait_event AS wait_event,

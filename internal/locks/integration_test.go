@@ -564,3 +564,68 @@ func TestLocksListsAnotherPersonsServer(t *testing.T) {
 		t.Errorf("row = %q, want the application %q", row, theirs)
 	}
 }
+
+// A pid and its tx_start name one transaction: the command a person pastes with both ends that transaction, under
+// any time zone, and finds nothing when tx_start is not the one the tool reported.
+func TestLocksTxStartNamesTheTransaction(t *testing.T) {
+	ctx := context.Background()
+	holder := conn(t, testpg.RW(t))
+	if _, err := holder.Exec(ctx, "BEGIN"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	p := pid(t, holder)
+
+	text, isErr := callLocks(t, testpg.RO(t))
+	if isErr {
+		t.Fatal(text)
+	}
+	_, sessions, _ := strings.Cut(text, "-- open transactions")
+	fields := strings.Split(findRow(t, sessions, fmt.Sprintf("%d,", p)), ",")
+	if len(fields) < 5 || !regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?\+00$`).MatchString(fields[4]) {
+		t.Fatalf("tx_start = %q in:\n%s", fields, text)
+	}
+
+	admin := conn(t, testpg.Admin(t))
+	if _, err := admin.Exec(ctx, "SET TimeZone = 'Asia/Tokyo'"); err != nil {
+		t.Fatal(err)
+	}
+	command := func(txStart string) int {
+		t.Helper()
+		rows, err := admin.Query(ctx, fmt.Sprintf("SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity "+
+			"WHERE pid = %d AND xact_start = '%s' AND backend_type = 'client backend'", p, txStart))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		n := 0
+		for rows.Next() {
+			var ended bool
+			if err := rows.Scan(&ended); err != nil || !ended {
+				t.Fatalf("pg_terminate_backend = %v, %v", ended, err)
+			}
+			n++
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := command("2000-01-01 00:00:00+00"); n != 0 {
+		t.Fatalf("another tx_start ended %d session(s)", n)
+	}
+	if err := holder.Ping(ctx); err != nil {
+		t.Fatalf("the session did not survive a command for another transaction: %v", err)
+	}
+	if n := command(fields[4]); n != 1 {
+		t.Fatalf("the reported tx_start ended %d session(s), want 1", n)
+	}
+	if err := holder.Ping(ctx); err == nil {
+		t.Error("the session is still there after the command")
+	}
+	if n := command(fields[4]); n != 0 {
+		t.Errorf("the same command ended %d session(s) once the transaction was over", n)
+	}
+}

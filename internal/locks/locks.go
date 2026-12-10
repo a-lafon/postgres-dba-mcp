@@ -26,7 +26,8 @@ var transactionsSQL string
 
 const toolDescription = "Reports the lock waits in progress: which sessions are blocked, which sessions block them, " +
 	"through how many hops, on which lock and for how long, then the open transactions of the database, oldest " +
-	"first, with literals and comments erased from their queries. Read-only diagnosis of a single snapshot: it " +
+	"first, each with its pid and tx_start, which together name one transaction, and with literals and comments " +
+	"erased from their queries. Read-only diagnosis of a single snapshot: it " +
 	"never cancels or terminates anything."
 
 const inputSchema = `{"type":"object","properties":{}}`
@@ -59,8 +60,8 @@ type chain struct {
 
 // session is a session of the current database with an open transaction. A nil pointer is a NULL column.
 type session struct {
-	pid                                                    int32
-	user, application, state, txAge, queryAge, wait, query *string
+	pid                                                             int32
+	user, application, state, txStart, txAge, queryAge, wait, query *string
 }
 
 // snapshot is the computed result of one call.
@@ -125,7 +126,7 @@ func readSessions(ctx context.Context, tx pgx.Tx, s *snapshot) error {
 	for rs.Next() {
 		var x session
 		var hidden bool
-		if err := rs.Scan(&x.pid, &x.user, &x.application, &x.state, &x.txAge, &x.queryAge, &x.wait, &x.query,
+		if err := rs.Scan(&x.pid, &x.user, &x.application, &x.state, &x.txStart, &x.txAge, &x.queryAge, &x.wait, &x.query,
 			&hidden, &s.role); err != nil {
 			return err
 		}
