@@ -478,7 +478,7 @@ GRANT SELECT ON public.orders, public.invoices TO steward_finance;
 GRANT steward_finance TO steward_alice, steward_bob;
 ```
 
-At startup the server then warns that the role is a member of `steward_finance`, and counts the tables it reads through it.
+The line the server logs at startup counts the tables the role reads through the group with the others.
 
 **What PostgreSQL logs.** The script of [`role`](#read-only-role) sets `log_statement = 'all'` on the role: PostgreSQL writes every statement the role runs to its own log, whether it comes from the server or from any other client. A session cannot switch that off, because only a superuser sets `log_statement`. The server starts each transaction with a statement that holds its application name, so the log says who ran what even where `log_line_prefix` has no `%a`, as with the default of Amazon RDS (`%t:%r:%u@%d:[%p]:`):
 
