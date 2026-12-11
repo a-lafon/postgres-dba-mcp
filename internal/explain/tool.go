@@ -22,8 +22,9 @@ import (
 
 const (
 	toolDescription = "Explains the execution plan for a SQL query, showing how the database will execute it and provides detailed cost estimates. " +
-		"Queries with $n parameters get a generic plan."
-	analyzeDescription = "Runs the query and reports its real statistics instead of estimates. Slower."
+		"Queries with $n parameters get a generic plan. The result summarizes the costliest nodes; verbose returns the full plan. " +
+		"For index recommendations, use analyze_query_indexes."
+	analyzeDescription = "Runs the query, in a read-only transaction that is rolled back, and reports its real statistics instead of estimates. Slower."
 	// The schema types the index itself; the description carries only what it cannot say.
 	hypoDescription = `Indexes to simulate without creating them, e.g. ` +
 		`[{"table":"orders","columns":["user_id","created_at"]}]. using is the index method, btree by default.`
