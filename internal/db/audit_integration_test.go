@@ -55,7 +55,8 @@ func flakyProxy(t *testing.T, target string) (addr string, heal func()) {
 	return ln.Addr().String(), func() { healed.Store(true) }
 }
 
-// A failed audit goes back to idle, so the next call that gets a connection runs it again and logs its warnings.
+// A failed audit logs its error once and goes back to idle, so the next call that gets a connection runs it again
+// and logs its warnings.
 func TestRoleAuditRunsAgainAfterFailure(t *testing.T) {
 	u, err := url.Parse(testpg.Admin(t))
 	if err != nil {
@@ -67,28 +68,38 @@ func TestRoleAuditRunsAgainAfterFailure(t *testing.T) {
 	logs := captureLog(t)
 	d := open(t, u.String())
 
-	// The call keeps the caller's connection busy until the audit has failed, so the audit has to open its own.
+	// The call keeps the caller's connection busy until the audit has failed twice, so the audit has to open its own
+	// each time. The failure is logged once.
 	err = d.ReadOnly(context.Background(), func(ctx context.Context, tx pgx.Tx) error {
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			d.mu.Lock()
-			st := d.audit
-			d.mu.Unlock()
-			if st == auditIdle {
-				return nil
+		for i := range 2 {
+			if i > 0 {
+				d.startAudit()
 			}
-			if st == auditComplete || time.Now().After(deadline) {
-				t.Errorf("audit state = %d after a failed attempt, want idle", st)
-				return nil
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				d.mu.Lock()
+				st := d.audit
+				d.mu.Unlock()
+				if st == auditIdle {
+					break
+				}
+				if st == auditComplete || time.Now().After(deadline) {
+					t.Errorf("audit state = %d after a failed attempt, want idle", st)
+					return nil
+				}
+				time.Sleep(10 * time.Millisecond)
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(logs(), "WARNING") {
-		t.Fatalf("a failed audit logged %q", logs())
+	if n := strings.Count(logs(), "WARNING: role audit failed: "); n != 1 {
+		t.Errorf("failed audits logged %d failure lines, want 1: %q", n, logs())
+	}
+	if strings.Contains(logs(), "superuser") {
+		t.Fatalf("a failed audit logged its warnings: %q", logs())
 	}
 
 	heal()
