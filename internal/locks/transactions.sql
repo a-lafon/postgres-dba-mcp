@@ -1,9 +1,10 @@
 -- Sessions of the current database with an open transaction, oldest first, without the server's own and without
 -- parallel workers, which repeat their leader. The server's own are the sessions of its role under its
--- application_name: the other connections of its pool, and those of another server sharing the role. One that
--- blocks another session is still reported, by the lock waits. Without pg_read_all_stats, the transaction start,
--- state and query of another role's session are NULL or masked, so whether it is in a transaction is unknown: it
--- comes back with hidden set, to be counted, not listed.
+-- application_name: the other connections of its pool, and those of another server that the same person runs
+-- under the role. The server that another person runs under the role has another application_name and is listed.
+-- One that blocks another session is still reported, by the lock waits. Without pg_read_all_stats, the transaction
+-- start, state and query of another role's session are NULL or masked, so whether it is in a transaction is
+-- unknown: it comes back with hidden set, to be counted, not listed.
 SELECT
     pid,
     usename::text AS usename,

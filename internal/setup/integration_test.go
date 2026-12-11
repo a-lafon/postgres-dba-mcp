@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
 	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
@@ -92,7 +93,7 @@ func TestSetupStoresThePasswordInPgpass(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, want := range []string{"Connected to PostgreSQL", "Password stored in", "Done."} {
+	for _, want := range []string{"Connected to PostgreSQL", "PostgreSQL will show the server's sessions as " + db.ApplicationName(nil) + ", after the system account", "Password stored in", "Done."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out.String())
 		}
@@ -226,6 +227,32 @@ func TestSetupReportsTheReadOnlyRole(t *testing.T) {
 	}
 	if !r.statements || !r.hypopg {
 		t.Errorf("the fixture has both extensions: %+v", r)
+	}
+}
+
+// The report names the server's sessions as the server will: after the system account, or after the
+// application_name of the URI.
+func TestSetupReportsTheApplicationName(t *testing.T) {
+	t.Setenv("PGAPPNAME", "")
+	r, err := check(context.Background(), testpg.RO(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.app != db.ApplicationName(nil) || r.appGiven {
+		t.Errorf("app %q given %v, want %q from the system account", r.app, r.appGiven, db.ApplicationName(nil))
+	}
+	u, err := url.Parse(testpg.RO(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("application_name", "alice")
+	u.RawQuery = q.Encode()
+	if r, err = check(context.Background(), u.String()); err != nil {
+		t.Fatal(err)
+	}
+	if r.app != "postgres-steward-mcp/alice" || !r.appGiven {
+		t.Errorf("app %q given %v, want postgres-steward-mcp/alice from the URI", r.app, r.appGiven)
 	}
 }
 

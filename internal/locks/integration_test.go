@@ -530,3 +530,37 @@ func leavesOutOwnSessions(t *testing.T, dsn string) {
 	}
 	findRow(t, sessions, fmt.Sprintf("%d,", pid(t, other)))
 }
+
+// People who share a role each run their own server: the open transaction of another person's server is reported,
+// under the name that server declares.
+func TestLocksListsAnotherPersonsServer(t *testing.T) {
+	ctx := context.Background()
+	cc, err := pgx.ParseConfig(testpg.RO(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := db.ApplicationName(map[string]string{"application_name": "someone-else"})
+	cc.RuntimeParams["application_name"] = theirs
+	other, err := pgx.ConnectConfig(ctx, cc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close(context.Background()) })
+	tx, err := other.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr := callLocks(t, testpg.RO(t))
+	if isErr {
+		t.Fatal(text)
+	}
+	_, sessions, _ := strings.Cut(text, "-- open transactions")
+	if row := findRow(t, sessions, fmt.Sprintf("%d,", pid(t, other))); !strings.Contains(row, ","+theirs+",") {
+		t.Errorf("row = %q, want the application %q", row, theirs)
+	}
+}

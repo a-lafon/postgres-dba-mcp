@@ -679,7 +679,7 @@ func snapshot(t *testing.T, admin *pgx.Conn, s *sentinel) string {
   (SELECT count(*) || '/' || coalesce(sum(hashtext(t::text)), 0) FROM public.events t),
   (SELECT count(*) || '/' || coalesce(sum(hashtext(t::text)), 0) FROM public.orders t),
   (SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-     WHERE l.locktype = 'advisory' AND a.application_name = 'postgres-steward-mcp'))`) + " | " + catalogState(t, admin) + " | " + s.state()
+     WHERE l.locktype = 'advisory' AND a.application_name LIKE 'postgres-steward-mcp%'))`) + " | " + catalogState(t, admin) + " | " + s.state()
 }
 
 // catalogState hashes the names and kinds of the user relations, the values of the sequences and the settings of

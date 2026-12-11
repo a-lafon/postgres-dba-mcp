@@ -171,7 +171,7 @@ func TestSessionSettings(t *testing.T) {
 			"SELECT current_setting('idle_in_transaction_session_timeout')": "1min",
 			"SELECT current_setting('bytea_output')":                        "hex",
 			"SELECT current_setting('statement_timeout')":                   "30s",
-			"SELECT current_setting('application_name')":                    "postgres-steward-mcp",
+			"SELECT current_setting('application_name')":                    ApplicationName(nil),
 		} {
 			if got := scalar[string](t, d, sql); got != want {
 				t.Errorf("%s = %q, want %q", sql, got, want)
@@ -213,8 +213,8 @@ func TestSessionSettings(t *testing.T) {
 			"SELECT current_setting('application_name')",
 			"SELECT application_name FROM pg_stat_activity WHERE pid = pg_backend_pid()",
 		} {
-			if got := scalar[string](t, d, sql); got != applicationName {
-				t.Errorf("%s = %q on the reused connection, want %q", sql, got, applicationName)
+			if got, want := scalar[string](t, d, sql), ApplicationName(nil); got != want {
+				t.Errorf("%s = %q on the reused connection, want %q", sql, got, want)
 			}
 		}
 		if n := d.pool.Stat().NewConnsCount(); n != opened {
@@ -469,7 +469,7 @@ func TestPoolBound(t *testing.T) {
 			default:
 			}
 			var n int
-			if err := sampler.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-steward-mcp' AND datname = $1", dbname).Scan(&n); err == nil && n > max {
+			if err := sampler.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = $2 AND datname = $1", dbname, ApplicationName(nil)).Scan(&n); err == nil && n > max {
 				max = n
 			}
 		}
@@ -577,7 +577,7 @@ func TestLazyConnection(t *testing.T) {
 	a := admin(t)
 	count := func() int {
 		var n int
-		if err := a.QueryRow(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'postgres-steward-mcp' AND datname = $1", dbname).Scan(&n); err != nil {
+		if err := a.QueryRow(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE application_name = $2 AND datname = $1", dbname, ApplicationName(nil)).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
