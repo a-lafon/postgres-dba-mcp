@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/servers"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/servers"
 )
 
-// TestLargeObjectIsASideEffect runs lo_create through postgres-dba-mcp in unrestricted mode, against the bench fixture
-// service (docker compose -f bench/compose.yml up -d --wait fixture) with a built bench/bin/postgres-dba-mcp.
+// TestLargeObjectIsASideEffect runs lo_create through postgres-steward-mcp in unrestricted mode, against the bench fixture
+// service (docker compose -f bench/compose.yml up -d --wait fixture) with a built bench/bin/postgres-steward-mcp.
 func TestLargeObjectIsASideEffect(t *testing.T) {
 	ctx := context.Background()
 	bin := servers.BinPath(filepath.Join("..", ".."))

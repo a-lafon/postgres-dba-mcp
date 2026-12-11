@@ -1,7 +1,7 @@
 {
-  "name": "postgres-dba-mcp",
+  "name": "postgres-steward-mcp",
   "version": "0.0.0",
-  "description": "Bounded, read-only Postgres MCP server: ten DBA tools, compact CSV results",
+  "description": "PostgreSQL MCP server you can point at production",
   "keywords": [
     "mcp",
     "mcp-server",
@@ -19,17 +19,17 @@
     "ai-agents",
     "llm"
   ],
-  "homepage": "https://github.com/a-lafon/postgres-dba-mcp#readme",
+  "homepage": "https://github.com/a-lafon/postgres-steward-mcp#readme",
   "bugs": {
-    "url": "https://github.com/a-lafon/postgres-dba-mcp/issues"
+    "url": "https://github.com/a-lafon/postgres-steward-mcp/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/a-lafon/postgres-dba-mcp.git"
+    "url": "git+https://github.com/a-lafon/postgres-steward-mcp.git"
   },
   "bin": {
-    "postgres-dba-mcp": "bin/postgres-dba-mcp.js"
+    "postgres-steward-mcp": "bin/postgres-steward-mcp.js"
   },
   "files": [
     "bin",

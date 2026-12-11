@@ -1,5 +1,5 @@
 -- Exposure proof, step 3: what the role scripts leave to the DBA. Run as a superuser after the scripts that
--- `postgres-dba-mcp role` printed for proof_observer, proof_open, proof_member and proof_allread.
+-- `postgres-steward-mcp role` printed for proof_observer, proof_open, proof_member and proof_allread.
 
 -- The scripts set no password; the runner connects with this one.
 ALTER ROLE proof_observer PASSWORD 'proof';

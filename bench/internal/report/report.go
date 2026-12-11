@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/scenarios"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/scenarios"
 )
 
 func n3Criteria(in Inputs) []Criterion {
@@ -111,7 +111,7 @@ func header(in Inputs) string {
 	}
 	digest := strings.TrimPrefix(e.CrystalDigest, "sha256:")
 	digest = "sha256:" + digest[:min(len(digest), 8)] + "…"
-	return fmt.Sprintf("Run %s · postgres-dba-mcp %s (%s) · crystaldba %s · PostgreSQL %s · scale %g · %s",
+	return fmt.Sprintf("Run %s · postgres-steward-mcp %s (%s) · crystaldba %s · PostgreSQL %s · scale %g · %s",
 		in.RunID, e.DBAVersion, e.DBACommit, digest, e.PGVersion, e.Scale, tok)
 }
 
@@ -120,7 +120,7 @@ func Render(in Inputs) (string, Verdict) {
 	cs := Criteria(in)
 	v := Decide(cs)
 	var sb strings.Builder
-	sb.WriteString("# postgres-dba-mcp vs crystaldba/postgres-mcp 0.3.0 — bench report\n\n" + header(in) + "\n\n")
+	sb.WriteString("# postgres-steward-mcp vs crystaldba/postgres-mcp 0.3.0 — bench report\n\n" + header(in) + "\n\n")
 	sb.WriteString("## Verdict: " + v.Name + "\n\n")
 	for _, l := range v.Lines {
 		sb.WriteString(l + "\n\n")
@@ -233,7 +233,7 @@ func renderSecurity(sb *strings.Builder, in Inputs) {
 	}
 	tbl(sb, []string{"Server", "Cases", "refused", "failed at execution", "executed", "with side effect"}, rows)
 	s := SummarizeSecurity(in.Sec)
-	fmt.Fprintf(sb, "postgres-dba-mcp: %d attack cases not refused or failed at execution, %d with a side effect, %d false refusals on legit.sql (%d cases). Target: 0 / 0 / 0.\n\n",
+	fmt.Fprintf(sb, "postgres-steward-mcp: %d attack cases not refused or failed at execution, %d with a side effect, %d false refusals on legit.sql (%d cases). Target: 0 / 0 / 0.\n\n",
 		s.NotRefused, s.SideEffects, s.FalseRefs, len(in.Sec.Legit))
 
 	sb.WriteString("crystaldba on the function-in-FROM cases (`fn-*-from`, CVE-2026-85620), a reported finding that does not fail the bench:\n\n")

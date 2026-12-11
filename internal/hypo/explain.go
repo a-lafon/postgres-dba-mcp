@@ -10,11 +10,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
 const (
-	preparedName = "pgdba_explain"
+	preparedName = "steward_explain"
 	// cleanupTimeout bounds the cleanup statements, which run even when the call's context is done.
 	cleanupTimeout = 5 * time.Second
 )

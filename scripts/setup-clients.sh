@@ -12,7 +12,7 @@ dir=$(mktemp -d)
 net=pgdba-setup-clients-$$
 trap 'docker rm -f "$net-pg" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
 
-GOOS=linux GOARCH=$(docker version -f '{{.Server.Arch}}') CGO_ENABLED=0 go build -o "$dir/postgres-dba-mcp" ./cmd/postgres-dba-mcp
+GOOS=linux GOARCH=$(docker version -f '{{.Server.Arch}}') CGO_ENABLED=0 go build -o "$dir/postgres-steward-mcp" ./cmd/postgres-steward-mcp
 docker build -q -t pgdba-setup-clients - >/dev/null <<'EOF'
 FROM node:22
 RUN npm i -g @google/gemini-cli @github/copilot && useradd -m u
@@ -34,8 +34,8 @@ URI=postgres://postgres@pg:5432/postgres
 SKILLS="pg-incident pg-index-audit pg-migration-review pg-slow-query"
 fail() { echo "FAIL: $*"; exit 1; }
 run() { echo "\$ $*"; "$@"; }
-setup() { echo pw | run /mc/postgres-dba-mcp setup --yes --password-stdin "$@"; }
-hashes() { sha1sum "$1"/*/SKILL.md "$1"/*/.postgres-dba-mcp; }
+setup() { echo pw | run /mc/postgres-steward-mcp setup --yes --password-stdin "$@"; }
+hashes() { sha1sum "$1"/*/SKILL.md "$1"/*/.postgres-steward-mcp; }
 mkdir -p ~/work && cd ~/work
 echo "gemini $(gemini --version), $(copilot --version | head -1), cursor-agent $(cursor-agent --version)"
 
@@ -46,7 +46,7 @@ run cat ~/.gemini/settings.json
 grep -q "\"$URI?sslmode=disable\"" ~/.gemini/settings.json || fail "the URI is not stored intact"
 cp ~/.gemini/settings.json /tmp/conf; hashes ~/.gemini/skills >/tmp/skills
 GEMINI_CLI_TRUST_WORKSPACE=true run gemini mcp list 2>&1 | tee /tmp/out
-grep -q "postgres-dba: /mc/postgres-dba-mcp $URI?sslmode=disable .*Connected" /tmp/out || fail "gemini did not connect"
+grep -q "postgres-steward: /mc/postgres-steward-mcp $URI?sslmode=disable .*Connected" /tmp/out || fail "gemini did not connect"
 run gemini skills list 2>&1 | tee /tmp/out
 for s in $SKILLS; do grep -q "^$s \[Enabled\]" /tmp/out || fail "gemini does not list $s"; done
 setup --client gemini "$URI?sslmode=disable" >/dev/null || fail "second setup"
@@ -54,7 +54,7 @@ cmp /tmp/conf ~/.gemini/settings.json || fail "settings.json changed"
 hashes ~/.gemini/skills | cmp /tmp/skills - || fail "skills changed"
 echo "second run: settings.json and skills unchanged"
 # With a password, an argument would show it in the process list: setup refuses.
-run /mc/postgres-dba-mcp setup --yes --client gemini --inline "postgres://postgres:pw@pg:5432/postgres?sslmode=disable" 2>&1 | tee /tmp/out
+run /mc/postgres-steward-mcp setup --yes --client gemini --inline "postgres://postgres:pw@pg:5432/postgres?sslmode=disable" 2>&1 | tee /tmp/out
 grep -q "^error: .*--print" /tmp/out || fail "an inline password with = was registered"
 grep "^error: " /tmp/out | grep -q ":pw@" && fail "the error shows the password"
 cmp /tmp/conf ~/.gemini/settings.json || fail "settings.json changed"
@@ -64,8 +64,8 @@ echo "== Copilot CLI"
 setup --client copilot "$URI?sslmode=disable" || fail "setup"
 run cat ~/.copilot/mcp-config.json
 cp ~/.copilot/mcp-config.json /tmp/conf; hashes ~/.copilot/skills >/tmp/skills
-run copilot mcp get postgres-dba 2>&1 | tee /tmp/out
-grep -q "Command: /mc/postgres-dba-mcp" /tmp/out || fail "copilot does not show the entry"
+run copilot mcp get postgres-steward 2>&1 | tee /tmp/out
+grep -q "Command: /mc/postgres-steward-mcp" /tmp/out || fail "copilot does not show the entry"
 run copilot skill list 2>&1 | tee /tmp/out
 for s in $SKILLS; do grep -q "^  $s - " /tmp/out || fail "copilot does not list $s"; done
 setup --client copilot "$URI?sslmode=disable" >/dev/null || fail "second setup"
@@ -78,8 +78,8 @@ echo "== --print, pasted into the Cursor CLI configuration"
 setup --print "$URI" | tee /tmp/out || fail "setup --print"
 mkdir -p ~/.cursor && sed -n '/^{/,/^}/p' /tmp/out >~/.cursor/mcp.json
 run cursor-agent mcp list 2>&1 | tee /tmp/out
-grep -q "postgres-dba: ready" /tmp/out || fail "cursor-agent does not load the entry"
-run cursor-agent mcp list-tools postgres-dba 2>&1 | tee /tmp/out
+grep -q "postgres-steward: ready" /tmp/out || fail "cursor-agent does not load the entry"
+run cursor-agent mcp list-tools postgres-steward 2>&1 | tee /tmp/out
 grep -q "execute_sql" /tmp/out || fail "cursor-agent did not list the tools"
 echo "ok"
 EOF

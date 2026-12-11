@@ -14,12 +14,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 const (
@@ -315,7 +315,7 @@ func TestTop10MatchesPgStatStatements(t *testing.T) {
 		if strings.Contains(q, "pg_stat_statements") {
 			continue // its own timings move between the two reads
 		}
-		if strings.Contains(q, "role audit of postgres-dba-mcp") {
+		if strings.Contains(q, "role audit of postgres-steward-mcp") {
 			continue // the server's role audit runs in the background after the tool's first connection, so after its read
 		}
 		if total <= cutoff {

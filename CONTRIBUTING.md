@@ -59,9 +59,9 @@ A number in `README.md` or `BENCHMARK.md` is the output of a run on a commit of 
 2. Expose `Register(*server.Registry)`, which calls `r.Add(server.Tool{...})` for each tool: group, title, definition with an explicit input schema (arrays declare `items`), and a handler that returns text or an error. Tools return text only: no `structuredContent`, no `outputSchema`.
 3. Compute a Go struct in the handler and render it in a `render.go` that uses only `internal/format`. Output is English, numbers use a decimal point, and every result is bounded (`--max-rows`, `--max-bytes`, `--max-cell`) and ends with the footer.
 4. Put diagnostic SQL in embedded `.sql` files. For each file taken from crystaldba, add a line to `NOTICE`.
-5. Add one `Register` line to `registerTools` in `cmd/postgres-dba-mcp/tools.go`.
+5. Add one `Register` line to `registerTools` in `cmd/postgres-steward-mcp/tools.go`.
 6. Write the tests: unit tests next to the code (tables with `t.Run`, test data in `testdata/`), and integration tests behind the `integration` build tag, against the fixture. A seed file `testdata/seed/NN_<change>.sql` creates objects in its own schema, never in `public`.
-7. Add the tool to the README (tools section) and, if it differs from crystaldba 0.3.0, to `MIGRATION.md`. `go test ./cmd/postgres-dba-mcp` fails when a registered tool or flag is missing from the README.
+7. Add the tool to the README (tools section) and, if it differs from crystaldba 0.3.0, to `MIGRATION.md`. `go test ./cmd/postgres-steward-mcp` fails when a registered tool or flag is missing from the README.
 
 Rules that apply everywhere: wrap errors with context and test them with `errors.Is` / `errors.As`; `ctx context.Context` is the first parameter of anything doing I/O; a doc comment on every exported identifier; no connection state outside `internal/db`; no mock of the database.
 
@@ -75,11 +75,11 @@ A `VOLATILE` function an extension owns is refused in restricted mode until it i
 
 ## Package map
 
-One line per package under `cmd/` and `internal/`. `cmd/postgres-dba-mcp/docs_test.go` checks that every directory holding Go files appears here.
+One line per package under `cmd/` and `internal/`. `cmd/postgres-steward-mcp/docs_test.go` checks that every directory holding Go files appears here.
 
 | Package | Owns |
 |---|---|
-| `cmd/postgres-dba-mcp` | The binary: `main`, version, the `setup` and `role` dispatch, the `--require-observer` check, the transport choice, and `tools.go`, the list of tool packages to register. |
+| `cmd/postgres-steward-mcp` | The binary: `main`, version, the `setup` and `role` dispatch, the `--require-observer` check, the transport choice, and `tools.go`, the list of tool packages to register. |
 | `internal/config` | The command line and environment turned into a validated `Config`. |
 | `internal/db` | The only holder of a database connection: a lazy bounded pool, the read-only and read-write transaction runners, session settings, connection cleanup and the role audit, with the count of tables the role reads. |
 | `internal/explain` | The `explain_query` tool: plan summary, verbose plan, hypothetical indexes, always in a rolled-back read-only transaction, through the function gate in restricted mode. |
@@ -100,4 +100,58 @@ One line per package under `cmd/` and `internal/`. `cmd/postgres-dba-mcp/docs_te
 
 ## Releasing
 
-A release is cut by pushing a tag `v*`: `.github/workflows/release.yml` runs the tests, a goreleaser snapshot build with the smoke test of the binary and the image (`scripts/smoke-initialize.sh`), then `goreleaser release --clean`. It then publishes the npm packages that `scripts/npm-pack.sh` builds from `dist/` through trusted publishing, with no token: each of the six packages (`postgres-dba-mcp` and its five platform packages) names this repository and `release.yml` as its trusted publisher on npmjs.com, with "npm publish" allowed. npm discards a new trusted publisher that has not published within 2 days, so add one the day of a release. Check the pipeline locally with `goreleaser release --snapshot --clean`, which publishes nothing. Private vulnerability reporting must be enabled in the repository settings before the first tag, and the GHCR package made public after the first image is pushed.
+A release is cut by pushing a tag `v*`. `.github/workflows/release.yml` then runs, in this order:
+
+1. the tests, then a goreleaser snapshot build with the smoke test of the binary, the image and the npm packages (`scripts/smoke-initialize.sh`). Nothing is published yet;
+2. `scripts/release-preflight.sh`, which fails while one of the six npm packages is missing or the image on GHCR is not public;
+3. `goreleaser release --clean`: the GitHub release, the image on GHCR and the Homebrew cask;
+4. the MCP Registry, which verifies ownership by reading the image on GHCR;
+5. the six npm packages that `scripts/npm-pack.sh` builds from `dist/` (`postgres-steward-mcp` and its five platform packages), through trusted publishing, with no token.
+
+From step 3 on, running the job again does not repair a failure: the GitHub release exists, and the MCP Registry and npm take a version once. A registry step that failed can be run by hand from a checkout of the tag (`mcp-publisher login github`, then `mcp-publisher publish`). Anything else ships as the next patch version.
+
+Before a tag:
+
+- `server.json` carries the version of the tag, in `version` and in the image identifier. The workflow checks it first.
+- `goreleaser release --snapshot --clean` passes locally. It publishes nothing.
+- Each of the six npm packages names this repository and `release.yml` as its trusted publisher on npmjs.com, with "npm publish" allowed. npm discards a new trusted publisher that has not published within 2 days, so add one the day of a release.
+- Private vulnerability reporting is enabled in the repository settings.
+
+### First release under a new name
+
+npm and GHCR hold nothing under a new name, and the workflow cannot create it. npm accepts a trusted publisher only on a package that exists. GHCR creates a package private, and it stays private until someone changes it by hand. The pre-flight of step 2 stops the release while either is missing. Do this once, in this order, before pushing the tag:
+
+1. Rename the repository first when it takes the new name too: the trusted publishers on npm, the source label of the image and `server.json` all name it.
+2. Build everything locally, which publishes nothing:
+
+   ```sh
+   goreleaser release --snapshot --clean && scripts/npm-pack.sh dist/npm
+   ```
+
+3. Publish the six npm packages by hand, the launcher last, under a dist-tag of their own. They carry the pre-release version of the snapshot; the release then moves `latest` to its own version.
+
+   ```sh
+   for dir in dist/npm/postgres-steward-mcp-* dist/npm/postgres-steward-mcp; do
+     npm publish "./$dir" --access public --tag bootstrap
+   done
+   ```
+
+4. On npmjs.com, add the trusted publisher to each of the six packages, the day of the tag.
+5. Push one image of the snapshot, which creates the package on GHCR:
+
+   ```sh
+   docker login ghcr.io # with a token that has write:packages
+   docker push "$(docker image ls --format '{{.Repository}}:{{.Tag}}' ghcr.io/a-lafon/postgres-steward-mcp | grep -- '-amd64$' | head -n 1)"
+   ```
+
+6. In the settings of that package on GitHub, change its visibility to public, which cannot be undone. Under "Manage Actions access", check that this repository has the Write role and add it when it is missing: without it the workflow cannot push the image of the release.
+7. Run the pre-flight. It must print nothing and exit with 0:
+
+   ```sh
+   scripts/release-preflight.sh ghcr.io/a-lafon/postgres-steward-mcp $(ls dist/npm)
+   ```
+
+8. Push the tag.
+9. Once the release is out, deprecate the six bootstrap versions on npm (`npm deprecate <package>@<snapshot version> "use the release"`) and delete the snapshot image in the settings of the GHCR package.
+
+The pre-flight does not see everything: it cannot tell whether a trusted publisher is configured, nor whether the workflow may push to the GHCR package. Steps 4 and 6 are checked by hand.

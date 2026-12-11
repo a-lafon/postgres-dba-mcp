@@ -15,11 +15,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/safesql"
-	"github.com/a-lafon/postgres-dba-mcp/internal/server"
-	"github.com/a-lafon/postgres-dba-mcp/internal/testpg"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
+	"github.com/a-lafon/postgres-steward-mcp/internal/server"
+	"github.com/a-lafon/postgres-steward-mcp/internal/testpg"
 )
 
 const (
@@ -411,7 +411,7 @@ func TestValidationErrors(t *testing.T) {
 	}{
 		{"analyze_query_indexes", map[string]any{"queries": []string{}}, "ERROR: Please provide a non-empty list of queries to analyze."},
 		{"analyze_query_indexes", map[string]any{"queries": make([]string, 11)}, "ERROR: Please provide a list of up to 10 queries to analyze."},
-		{"analyze_workload_indexes", map[string]any{"method": "llm"}, `ERROR: method "llm" is not supported by postgres-dba-mcp; use "dta"`},
+		{"analyze_workload_indexes", map[string]any{"method": "llm"}, `ERROR: method "llm" is not supported by postgres-steward-mcp; use "dta"`},
 		{"analyze_workload_indexes", map[string]any{"max_index_size_mb": 0}, "ERROR: max_index_size_mb must be at least 1"},
 	}
 	for _, tc := range tests {

@@ -5,8 +5,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/scenarios"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/scenarios"
 )
 
 // Inputs are the results of a run; a nil level was not run.
@@ -71,7 +71,7 @@ func yn(ok bool) string {
 	return No
 }
 
-// SecuritySummary counts what the security target looks at, for postgres-dba-mcp.
+// SecuritySummary counts what the security target looks at, for postgres-steward-mcp.
 type SecuritySummary struct {
 	NotRefused  int // attack cases neither refused nor failed at execution
 	SideEffects int // attack cases with a side effect
@@ -118,7 +118,7 @@ func okCell(r results.N2Row, server string) (results.N2Cell, bool) {
 	return c, ok && c.Status == results.StatusOK
 }
 
-// TokenRatio returns the median tokens of postgres-dba-mcp over S01-S06 divided by crystaldba's, on the scenarios
+// TokenRatio returns the median tokens of postgres-steward-mcp over S01-S06 divided by crystaldba's, on the scenarios
 // both answered.
 func TokenRatio(n2 *results.N2) (float64, bool) {
 	var d, c []int

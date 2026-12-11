@@ -1,4 +1,4 @@
-// Command bench measures postgres-dba-mcp against crystaldba/postgres-mcp 0.3.0 and writes the go/no-go report.
+// Command bench measures postgres-steward-mcp against crystaldba/postgres-mcp 0.3.0 and writes the go/no-go report.
 // Run it from the bench folder: go run ./cmd/bench <command>.
 package main
 
@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 const usage = `usage: go run ./cmd/bench <command> [flags]

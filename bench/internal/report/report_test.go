@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
 )
 
 func cellOK(tokens int) results.N2Cell {
@@ -108,7 +108,7 @@ func cellWithTraps(c results.N2Cell, ids ...string) results.N2Cell {
 func TestRenderSections(t *testing.T) {
 	md, _ := Render(fixtureInputs())
 	prev := -1
-	for _, h := range []string{"# postgres-dba-mcp vs crystaldba", "## Verdict:", "## N2 — ", "## Security — ", "## N3 — ", "## N3 — answer quality (judge)", "## Operations", "## N1 — ", "## False refusals and skipped items"} {
+	for _, h := range []string{"# postgres-steward-mcp vs crystaldba", "## Verdict:", "## N2 — ", "## Security — ", "## N3 — ", "## N3 — answer quality (judge)", "## Operations", "## N1 — ", "## False refusals and skipped items"} {
 		i := strings.Index(md, h)
 		if i < 0 || i < prev {
 			t.Fatalf("section %q missing or out of order in:\n%s", h, md)
@@ -116,7 +116,7 @@ func TestRenderSections(t *testing.T) {
 		prev = i
 	}
 	for _, want := range []string{
-		"Run 20261130T100000Z · postgres-dba-mcp 0.1.0 (abc1234) · crystaldba sha256:dbbd3468… · PostgreSQL 17.6 · scale 1 · tokens: count_tokens (claude-sonnet-5-5)",
+		"Run 20261130T100000Z · postgres-steward-mcp 0.1.0 (abc1234) · crystaldba sha256:dbbd3468… · PostgreSQL 17.6 · scale 1 · tokens: count_tokens (claude-sonnet-5-5)",
 		"| S01 | execute_sql | 400 | 1000 | -60.0% | 1000 | 4 / 6 | yes / yes | none |",
 		"| N3 median total tokens | <= 0% | -41.0% | yes |",
 		"Model: claude-opus-5-5\n",

@@ -21,8 +21,8 @@ import (
 	"sync"
 	"text/template"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/tokens"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/tokens"
 )
 
 //go:embed prompt.md

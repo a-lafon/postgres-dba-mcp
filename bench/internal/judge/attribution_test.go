@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/tokens"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/tokens"
 )
 
 func TestRunRepeats(t *testing.T) {

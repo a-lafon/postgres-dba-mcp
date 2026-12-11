@@ -50,7 +50,7 @@ def tokens(run, out):
         fig, ax = plt.subplots(figsize=(8, 7.5), facecolor=t["bg"])
         style(ax, t)
         y = range(len(rows))
-        for off, srv, color, name in ((0.2, "dba", DBA, "postgres-dba-mcp"), (-0.2, "crystal", CRYSTAL, "crystaldba 0.3.0")):
+        for off, srv, color, name in ((0.2, "dba", DBA, "postgres-steward-mcp"), (-0.2, "crystal", CRYSTAL, "crystaldba 0.3.0")):
             vals = [c[srv]["tokens"] if c[srv]["status"] == "ok" else 0 for c in cells]
             ax.barh([i + off for i in y], vals, height=0.38, color=color, label=name)
             for i, c in enumerate(cells):
@@ -76,7 +76,7 @@ def ops(run, out):
             style(ax, t)
             vals = [m["dba"]["value"], m["crystal"]["value"]]
             ax.barh([1, 0], vals, color=[DBA, CRYSTAL], height=0.6)
-            ax.set_yticks([1, 0], ["postgres-dba-mcp", "crystaldba 0.3.0"], fontsize=9)
+            ax.set_yticks([1, 0], ["postgres-steward-mcp", "crystaldba 0.3.0"], fontsize=9)
             for i, v in zip([1, 0], vals):
                 ax.text(v * (1.15 if log else 1.02), i, f"{v:.1f}" if v < 100 else f"{v:.0f}", va="center", fontsize=9, color=t["fg"])
             if log:
@@ -108,7 +108,7 @@ def security(run, out):
             effects = sum(1 for c in cases if c.get("side_effect"))
             parts.append(f"{effects} with a side effect")
             ax.text(len(cases) + 3, row, ", ".join(parts), va="center", fontsize=8.5, color=t["fg"], clip_on=False)
-        ax.set_yticks([0, 1], ["crystaldba 0.3.0", "postgres-dba-mcp"], fontsize=9)
+        ax.set_yticks([0, 1], ["crystaldba 0.3.0", "postgres-steward-mcp"], fontsize=9)
         # From the run: the corpus grows, and a hardcoded count would clip the bars and mislabel the axis.
         total = max(len(s["dba"]), len(s["crystal"]))
         ax.set_xlim(0, total)

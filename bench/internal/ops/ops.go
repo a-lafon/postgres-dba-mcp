@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/mcpc"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/results"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/scenarios"
-	"github.com/a-lafon/postgres-dba-mcp/bench/internal/servers"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/mcpc"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/results"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/scenarios"
+	"github.com/a-lafon/postgres-steward-mcp/bench/internal/servers"
 )
 
 // Measure counts.
@@ -29,7 +29,7 @@ const (
 	Concurrent     = 50
 	crystalLabel   = "includes docker run"
 	rssResponseCap = 512 << 20
-	// ImageLabel names what the postgres-dba-mcp memory target reads.
+	// ImageLabel names what the postgres-steward-mcp memory target reads.
 	ImageLabel = "linux image, docker stats"
 )
 
@@ -38,7 +38,7 @@ type Options struct {
 	DBA     servers.Spec // the native binary: cold start, informational memory
 	Image   servers.Spec // the linux image: the memory measure of the target
 	Crystal servers.Spec
-	Bin     string // path of the postgres-dba-mcp binary, for its size
+	Bin     string // path of the postgres-steward-mcp binary, for its size
 	DSN     string // connection string of the bench database, for the HTTP server
 	Pagila  bool
 	Log     io.Writer
@@ -240,7 +240,7 @@ func imageSize(ctx context.Context, image string) (float64, error) {
 	return n / (1 << 20), nil
 }
 
-// concurrency starts postgres-dba-mcp over streamable HTTP and sends Concurrent S01 calls at once, one session each.
+// concurrency starts postgres-steward-mcp over streamable HTTP and sends Concurrent S01 calls at once, one session each.
 // It returns the number of calls that failed.
 func concurrency(ctx context.Context, o Options) (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")

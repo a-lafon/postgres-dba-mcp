@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 // emptyLine is the whole result when nothing is waiting: like analyze_db_health, the tool reports problems only.

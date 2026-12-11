@@ -19,18 +19,18 @@ func TestObserverScript(t *testing.T) {
 	}
 	for _, want := range []string{
 		"BEGIN;\n",
-		"CREATE ROLE pgdba_observer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS\n  CONNECTION LIMIT 5;\n",
+		"CREATE ROLE steward_observer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS\n  CONNECTION LIMIT 5;\n",
 		"CONNECTION LIMIT is 5 times the number of server\n-- instances",
-		"\\password pgdba_observer",
-		"format('GRANT CONNECT ON DATABASE %I TO pgdba_observer', current_database())",
+		"\\password steward_observer",
+		"format('GRANT CONNECT ON DATABASE %I TO steward_observer', current_database())",
 		"-- Remove this block for the strict setting",
-		"\n  GRANT pg_read_all_stats TO pgdba_observer;\nEXCEPTION WHEN insufficient_privilege THEN\n  RAISE WARNING 'pg_read_all_stats not granted: %;",
+		"\n  GRANT pg_read_all_stats TO steward_observer;\nEXCEPTION WHEN insufficient_privilege THEN\n  RAISE WARNING 'pg_read_all_stats not granted: %;",
 		"-- Defaults a session can change, not protections",
-		"\nALTER ROLE pgdba_observer SET default_transaction_read_only = on;\n",
-		"\nALTER ROLE pgdba_observer SET statement_timeout = '30s';\n",
-		"format('GRANT SELECT ON SEQUENCE %s TO pgdba_observer', s)",
+		"\nALTER ROLE steward_observer SET default_transaction_read_only = on;\n",
+		"\nALTER ROLE steward_observer SET statement_timeout = '30s';\n",
+		"format('GRANT SELECT ON SEQUENCE %s TO steward_observer', s)",
 		"EXCEPTION WHEN insufficient_privilege THEN",
-		"ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT SELECT ON SEQUENCES TO pgdba_observer",
+		"ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT SELECT ON SEQUENCES TO steward_observer",
 		"column defaults, CHECK\n-- constraints",
 		"\nCOMMIT;\n",
 	} {
@@ -64,7 +64,7 @@ COMMIT;
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("script ends with:\n%s\nwant:\n%s", out[strings.LastIndex(out, "-- A role that"):], want)
 	}
-	if !strings.HasPrefix(out, "-- Role of postgres-dba-mcp, observer with 3 table(s) opened.\n") {
+	if !strings.HasPrefix(out, "-- Role of postgres-steward-mcp, observer with 3 table(s) opened.\n") {
 		t.Errorf("header: %q", out[:80])
 	}
 }

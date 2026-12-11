@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 func cells(vals ...string) []format.Cell {

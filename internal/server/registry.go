@@ -17,9 +17,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/a-lafon/postgres-dba-mcp/internal/config"
-	"github.com/a-lafon/postgres-dba-mcp/internal/db"
-	"github.com/a-lafon/postgres-dba-mcp/internal/format"
+	"github.com/a-lafon/postgres-steward-mcp/internal/config"
+	"github.com/a-lafon/postgres-steward-mcp/internal/db"
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 )
 
 // logWriter receives the log lines of this package; tests replace it.
@@ -62,7 +62,7 @@ func New(cfg *config.Config, d *db.DB, version string) *Registry {
 	if cfg.AccessMode == config.Unrestricted {
 		mode = "unrestricted (read-write)"
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "postgres-dba-mcp", Version: version},
+	srv := mcp.NewServer(&mcp.Implementation{Name: "postgres-steward-mcp", Version: version},
 		&mcp.ServerOptions{Instructions: instructions(mode)})
 	return &Registry{srv: srv, cfg: cfg, d: d, role: cfg.User(), names: map[string]bool{}, warned: map[string]bool{}}
 }
