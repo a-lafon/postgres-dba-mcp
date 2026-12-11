@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/jackc/pgpassfile v1.0.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/wasilibs/go-pgquery v0.0.0-20261020014038-c50e9f18754b
 	golang.org/x/term v0.48.0
 )
