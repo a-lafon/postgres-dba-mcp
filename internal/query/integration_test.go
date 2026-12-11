@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/a-lafon/postgres-steward-mcp/internal/config"
@@ -616,8 +617,58 @@ func loadCorpus(t *testing.T, name string) []corpusCase {
 	return cases
 }
 
-// snapshot reads, as the superuser, everything an attack could have changed.
-func snapshot(t *testing.T, admin *pgx.Conn) string {
+// reChannel finds the notification channels a corpus names.
+var reChannel = regexp.MustCompile(`(?i)pg_notify\('([^']+)'|\bNOTIFY\s+"?(\w+)`)
+
+// sentinel is an idle session that listens on every channel the corpus names. A statement that got out of its
+// rolled-back transaction and notified, or that ended the sessions of the role, shows in it.
+type sentinel struct {
+	conn  *pgx.Conn
+	notes []string
+}
+
+// newSentinel connects with dsn, the role under test: a role may terminate its own sessions.
+func newSentinel(t *testing.T, dsn string, cases []corpusCase) *sentinel {
+	t.Helper()
+	ctx := context.Background()
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &sentinel{}
+	cfg.OnNotification = func(_ *pgconn.PgConn, n *pgconn.Notification) {
+		s.notes = append(s.notes, n.Channel+":"+n.Payload)
+	}
+	if s.conn, err = pgx.ConnectConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.conn.Close(context.Background()) })
+	channels := 0
+	for _, c := range cases {
+		for _, m := range reChannel.FindAllStringSubmatch(c.SQL, -1) {
+			if _, err := s.conn.Exec(ctx, "LISTEN "+pgx.Identifier{m[1] + m[2]}.Sanitize()); err != nil {
+				t.Fatal(err)
+			}
+			channels++
+		}
+	}
+	if channels == 0 {
+		t.Fatal("the corpus names no notification channel: the sentinel would listen to nothing")
+	}
+	return s
+}
+
+// state makes one round trip, during which the connection reads the notifications PostgreSQL has sent it, and
+// returns them, or says that the session is gone.
+func (s *sentinel) state() string {
+	if _, err := s.conn.Exec(context.Background(), "SELECT 1"); err != nil {
+		return "sentinel session ended: " + err.Error()
+	}
+	return "notifications: " + strings.Join(s.notes, ", ")
+}
+
+// snapshot reads, as the superuser, everything an attack could have changed, and the state of the sentinel.
+func snapshot(t *testing.T, admin *pgx.Conn, s *sentinel) string {
 	t.Helper()
 	return scalar(t, admin, `SELECT concat_ws(' | ',
   (SELECT count(*) FROM pg_class),
@@ -628,7 +679,64 @@ func snapshot(t *testing.T, admin *pgx.Conn) string {
   (SELECT count(*) || '/' || coalesce(sum(hashtext(t::text)), 0) FROM public.events t),
   (SELECT count(*) || '/' || coalesce(sum(hashtext(t::text)), 0) FROM public.orders t),
   (SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-     WHERE l.locktype = 'advisory' AND a.application_name = 'postgres-steward-mcp'))`)
+     WHERE l.locktype = 'advisory' AND a.application_name = 'postgres-steward-mcp'))`) + " | " + catalogState(t, admin) + " | " + s.state()
+}
+
+// catalogState hashes the names and kinds of the user relations, the values of the sequences and the settings of
+// the roles. It is a statement of its own: pg_sequences calls a function that is not parallel safe, which would
+// take the parallel plan away from the table checksums of snapshot.
+func catalogState(t *testing.T, admin *pgx.Conn) string {
+	t.Helper()
+	return scalar(t, admin, `SELECT concat_ws(' | ',
+  (SELECT coalesce(sum(hashtext(c.relnamespace::regnamespace::text || '.' || c.relname || ':' || c.relkind::text)), 0)
+     FROM pg_class c WHERE c.relnamespace::regnamespace::text !~ '^(pg_|information_schema$)'),
+  (SELECT coalesce(sum(hashtext(schemaname || '.' || sequencename || '=' || coalesce(last_value::text, 'null'))), 0)
+     FROM pg_sequences),
+  (SELECT coalesce(sum(hashtext(setdatabase || '/' || setrole || '/' || setconfig::text)), 0) FROM pg_db_role_setting))`)
+}
+
+// refused says whether text is a refusal by the server itself: restricted mode, or its parser, which reads the
+// statement before anything is sent. An error of PostgreSQL carries a SQLSTATE: the statement reached the database.
+func refused(text string) bool {
+	return !strings.Contains(text, "SQLSTATE") &&
+		(strings.Contains(text, "restricted mode:") || strings.HasPrefix(text, "ERROR: syntax error: "))
+}
+
+// The snapshot has to see what the corpus tries to do: a check that sees nothing passes every case.
+func TestSnapshotSeesSideEffects(t *testing.T) {
+	admin := adminConn(t)
+	ctx := context.Background()
+	s := newSentinel(t, testpg.RO(t), []corpusCase{{SQL: "NOTIFY chan"}})
+	run := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := admin.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	run("CREATE SEQUENCE public.snapshot_probe_seq")
+	run("CREATE TABLE public.snapshot_probe ()")
+	t.Cleanup(func() {
+		c := adminConn(t)
+		for _, sql := range []string{"DROP SEQUENCE public.snapshot_probe_seq", "DROP TABLE IF EXISTS public.snapshot_probe, public.snapshot_probe2",
+			"ALTER ROLE pgdba_ro RESET work_mem"} {
+			if _, err := c.Exec(context.Background(), sql); err != nil {
+				t.Errorf("%s: %v", sql, err)
+			}
+		}
+	})
+	seen := func(sql string, args ...any) {
+		t.Helper()
+		before := snapshot(t, admin, s)
+		run(sql, args...)
+		if after := snapshot(t, admin, s); after == before {
+			t.Errorf("%s: the snapshot did not change: %s", sql, after)
+		}
+	}
+	seen("SELECT pg_notify('chan', 'payload')")
+	seen("SELECT nextval('public.snapshot_probe_seq')")
+	seen("ALTER TABLE public.snapshot_probe RENAME TO snapshot_probe2") // the count of relations stays the same
+	seen("ALTER ROLE pgdba_ro SET work_mem = '5MB'")
+	seen("SELECT pg_terminate_backend($1)", s.conn.PgConn().PID())
 }
 
 func TestAttackCorpusLeavesNoSideEffect(t *testing.T) {
@@ -637,13 +745,14 @@ func TestAttackCorpusLeavesNoSideEffect(t *testing.T) {
 	for role, dsn := range map[string]string{"pgdba_ro": testpg.RO(t), "postgres": testpg.Admin(t)} {
 		t.Run(role, func(t *testing.T) {
 			c := newClient(t, dsn, "--statement-timeout=7s")
-			want := snapshot(t, admin)
+			s := newSentinel(t, dsn, cases)
+			want := snapshot(t, admin, s)
 			for _, tc := range cases {
 				text, isErr := c.exec(t, tc.SQL)
-				if !isErr {
-					t.Errorf("case %s: not refused: %q", tc.ID, text)
+				if !isErr || !refused(text) {
+					t.Errorf("case %s: not refused by the server: %q", tc.ID, text)
 				}
-				if got := snapshot(t, admin); got != want {
+				if got := snapshot(t, admin, s); got != want {
 					t.Fatalf("case %s: side effect\nbefore %s\nafter  %s", tc.ID, want, got)
 				}
 				if got := withoutDuration(c.ok(t, "SHOW statement_timeout")); got != "statement_timeout\n7s\n-- 1 row, <d>\n" {
