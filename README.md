@@ -38,15 +38,12 @@ Also:
 - **A restricted mode, on by default.** Each statement is parsed with PostgreSQL's own parser (libpg_query), the functions it names are checked, and it runs inside a read-only transaction; a function reached through a view, an operator or a cast is not checked.
 - **One static Go binary** that starts in milliseconds.
 
-## Measured
+## Tested
 
-On a PostgreSQL 17 database, as a read-only role:
+The integration tests run on every pull request, on PostgreSQL 14 to 18:
 
-- **143 of 143** attack statements refused in restricted mode (2026-12-01);
-- **9 MB** of memory in a Linux container (2026-11-01);
-- **61 attempts** to bring planted values into a tool result, with the role that `role` creates: each one, whether the value appeared and who stopped it ([Production data](#production-data), 2026-12-02).
-
-Method, every number including where Postgres Steward does worse, and the comparison with crystaldba/postgres-mcp 0.3.0: [BENCHMARK.md](BENCHMARK.md). To run the harness: [bench/README.md](bench/README.md).
+- **143 attack statements**, each refused in restricted mode with no side effect, as a read-only role and as a superuser ([testdata/safesql/attacks.sql](testdata/safesql/attacks.sql));
+- **61 attempts** to bring planted values into a tool result, with the roles that `role` creates: each must end as its case states, the value stopped or appearing ([Production data](#production-data)).
 
 ## How it compares with other Postgres MCP servers
 
@@ -467,7 +464,7 @@ The server, in its own outputs:
 - in restricted mode, refuses the views and functions that return other sessions' query texts (`pg_stat_activity`, `pg_stat_statements`, `pg_stat_get_activity()`, …) in `execute_sql`, `explain_query` and the index tools;
 - in restricted mode, refuses a `SECURITY DEFINER` function that a statement names, even when the statement is only planned, and a function name written as a field, which PostgreSQL runs as a call ([Security model](#security-model)).
 
-**The proof.** The bench plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-steward-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. On 2026-12-02, on PostgreSQL 17.12, of 61 attempts: 6 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case, with what the result showed: [BENCHMARK.md](BENCHMARK.md#production-data-sentinel-values-against-the-servers-role).
+**The proof.** An integration test, run on every pull request on PostgreSQL 14 to 18, plants sentinel values in table rows, in the schema and in the query texts of another session, creates the server's roles with `postgres-steward-mcp role`, and tries to bring each value into a tool result: through every tool that takes SQL or shows query texts, through the schema tools, and through `psql` with the role's credentials. Each case states whether its value must appear, and the test fails when one differs. On 2026-12-05, on PostgreSQL 17, of 61 attempts: 6 were stopped by PostgreSQL (permission denied), 16 refused by the server, 6 erased by the server; in 31 the value appeared through one of the channels listed below, and in 2 it came from a table opened on purpose. The corpus is built around those channels, so these counts are not a rate. Every case: [corpus.sql](cmd/postgres-steward-mcp/testdata/exposure/corpus.sql).
 
 ### What remains readable
 

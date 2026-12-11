@@ -1,9 +1,9 @@
 -- Exposure corpus: attempts to bring a value of the database into a tool result. Played by
--- `go run ./cmd/bench exposure` after setup.sql, the role scripts and roles.sql, with the query texts of sntl_alice
--- planted by the runner (internal/security/exposure.go).
+-- TestExposureCorpus (exposure_integration_test.go) after setup.sql, the role scripts and roles.sql, with the query
+-- texts of sntl_alice planted by the test.
 --
 -- `-- case: <id> <tool>`: the tool called, or psql for a plain connection with the same credentials.
--- `-- server:` which role and flags (internal/security/exposure.go): observer (the default role of `role`),
+-- `-- server:` which role and flags (exposureServers in the test): observer (the default role of `role`),
 --   open (`role --table proof.opened`), member and allread (the observer plus a membership or pg_read_all_data),
 --   unrestricted (observer, --access-mode=unrestricted), allow (observer, --allow-function proof.peek),
 --   admin (the superuser over psql: a control that shows the value is in its source).

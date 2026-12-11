@@ -1,5 +1,4 @@
-# Weekly updates of the Go module of the server and of the pinned actions. The bench harness is not
-# tracked: it is a development tool, it ships nothing, and a stale module there reaches no user.
+# Weekly updates of the Go module of the server and of the pinned actions.
 version: 2
 updates:
   - package-ecosystem: gomod

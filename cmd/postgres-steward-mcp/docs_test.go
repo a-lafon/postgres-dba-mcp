@@ -112,8 +112,8 @@ func TestREADMEDocumentsEveryFlag(t *testing.T) {
 	}
 }
 
-// registeredTools returns the tool names the binary lists with every group enabled.
-func registeredTools(t *testing.T) []string {
+// listedTools returns the tools the binary lists with every group enabled.
+func listedTools(t *testing.T) []*mcp.Tool {
 	t.Helper()
 	cfg, err := config.Parse([]string{"--tools=all"}, func(k string) string {
 		if k == "DATABASE_URI" {
@@ -148,19 +148,16 @@ func registeredTools(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
-	for _, tool := range res.Tools {
-		names = append(names, tool.Name)
-	}
-	if len(names) == 0 {
+	if len(res.Tools) == 0 {
 		t.Fatal("no tool registered")
 	}
-	return names
+	return res.Tools
 }
 
 func TestREADMEDocumentsEveryTool(t *testing.T) {
 	tools := section(t, readDoc(t, "README.md"), "Tools")
-	for _, name := range registeredTools(t) {
+	for _, tool := range listedTools(t) {
+		name := tool.Name
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(tools, "`"+name+"`") {
 				t.Errorf("tool %s is not in the README tools section", name)
