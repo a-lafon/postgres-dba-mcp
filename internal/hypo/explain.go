@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
 )
 
@@ -135,7 +136,7 @@ func validateAll(idxs []Index) ([]string, error) {
 
 // run executes the EXPLAIN and returns its raw output (one JSON document, or the TEXT lines) and the names of
 // the hypothetical indexes it created.
-func run(ctx context.Context, tx pgx.Tx, query string, idxs []Index, analyze bool, format string) (out string, names []string, err error) {
+func run(ctx context.Context, tx pgx.Tx, query string, idxs []Index, analyze bool, output string) (out string, names []string, err error) {
 	if analyze && len(idxs) > 0 {
 		return "", nil, errors.New("analyze cannot be combined with hypothetical indexes")
 	}
@@ -147,7 +148,7 @@ func run(ctx context.Context, tx pgx.Tx, query string, idxs []Index, analyze boo
 	if err != nil {
 		return "", nil, err
 	}
-	opts := options(format, analyze)
+	opts := options(output, analyze)
 	prepared := false
 	if params {
 		defer func() {
@@ -168,8 +169,9 @@ func run(ctx context.Context, tx pgx.Tx, query string, idxs []Index, analyze boo
 		}
 		stmt := query
 		if params {
-			if _, err := tx.Exec(ctx, "PREPARE "+preparedName+" AS "+query); err != nil {
-				return fmt.Errorf("prepare: %w", err)
+			prefix := "PREPARE " + preparedName + " AS "
+			if _, err := tx.Exec(ctx, prefix+query); err != nil {
+				return fmt.Errorf("prepare: %w", format.ShiftPosition(err, len(prefix)))
 			}
 			prepared = true
 			if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_generic_plan"); err != nil {
@@ -184,10 +186,17 @@ func run(ctx context.Context, tx pgx.Tx, query string, idxs []Index, analyze boo
 				stmt += "(" + strings.TrimSuffix(strings.Repeat("NULL, ", n), ", ") + ")"
 			}
 		}
-		sql := "EXPLAIN (" + opts + ") " + stmt
-		rows, err := tx.Query(ctx, sql)
+		prefix := "EXPLAIN (" + opts + ") "
+		// The position of an error in the user's query counts from after the prefix; after EXECUTE it means nothing to them.
+		shift := func(err error) error {
+			if params {
+				return err
+			}
+			return format.ShiftPosition(err, len(prefix))
+		}
+		rows, err := tx.Query(ctx, prefix+stmt)
 		if err != nil {
-			return err
+			return shift(err)
 		}
 		defer rows.Close()
 		var lines []string
@@ -199,7 +208,7 @@ func run(ctx context.Context, tx pgx.Tx, query string, idxs []Index, analyze boo
 			lines = append(lines, l)
 		}
 		out = strings.Join(lines, "\n")
-		return rows.Err()
+		return shift(rows.Err())
 	})
 	if err != nil {
 		return "", nil, err

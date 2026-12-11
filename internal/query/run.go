@@ -2,12 +2,10 @@ package query
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/a-lafon/postgres-steward-mcp/internal/format"
 	"github.com/a-lafon/postgres-steward-mcp/internal/safesql"
@@ -82,7 +80,7 @@ func runStatement(ctx context.Context, run txRunner, sql string, cursor, drain b
 // effects is not committed half done.
 func fetchCursor(ctx context.Context, tx pgx.Tx, sql string, drain bool, lim limits, vectors map[uint32]bool) (result, error) {
 	if _, err := tx.Exec(ctx, declarePrefix+sql); err != nil {
-		return result{}, shiftPosition(err)
+		return result{}, format.ShiftPosition(err, len(declarePrefix))
 	}
 	res, err := collect(ctx, tx, fmt.Sprintf("FETCH FORWARD %d FROM %s", lim.rows+1, cursorName), lim, vectors)
 	if err == nil && res.More && !drain {
@@ -162,15 +160,4 @@ func collect(ctx context.Context, tx pgx.Tx, sql string, lim limits, vectors map
 		res.Tag = rows.CommandTag().String()
 	}
 	return res, nil
-}
-
-// shiftPosition makes the POSITION of a DECLARE error relative to the user's text.
-func shiftPosition(err error) error {
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) && int(pe.Position) > len(declarePrefix) {
-		c := *pe
-		c.Position -= int32(len(declarePrefix))
-		return &c
-	}
-	return err
 }

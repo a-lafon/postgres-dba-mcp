@@ -35,6 +35,18 @@ func WithSQL(err error, sql string) error {
 	return &sqlError{sql: sql, err: err}
 }
 
+// ShiftPosition makes the POSITION of a Postgres error relative to the user's statement, when the server sent it
+// after a prefix of n characters (DECLARE … FOR, EXPLAIN (…), PREPARE … AS).
+func ShiftPosition(err error, n int) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && int(pe.Position) > n {
+		c := *pe
+		c.Position -= int32(n) //nolint:gosec // G115: n < Position, an int32
+		return &c
+	}
+	return err
+}
+
 // ctxRadius is the number of characters kept on each side of the error position in a long line.
 const ctxRadius = 40
 
