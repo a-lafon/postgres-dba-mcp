@@ -223,6 +223,17 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// The server wraps the query in EXPLAIN (…), or PREPARE … AS when it has $n parameters: the error position still
+// counts from the start of the user's text.
+func TestErrorPosition(t *testing.T) {
+	for _, q := range []string{"SELECT nme FROM events", "SELECT nme FROM events WHERE account_id = $1"} {
+		text, isErr := call(t, config.Restricted, map[string]any{"sql": q})
+		if !isErr || !strings.HasSuffix(text, "\nPOSITION: 8") {
+			t.Errorf("%s: isError=%v text=%q, want it to end with POSITION: 8", q, isErr, text)
+		}
+	}
+}
+
 // $n parameters get a generic plan; a `$5` inside a string literal is not a parameter. The path differs below PG 16.
 func TestParameterized(t *testing.T) {
 	for q, generic := range map[string]bool{
