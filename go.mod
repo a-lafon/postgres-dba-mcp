@@ -2,7 +2,7 @@ module github.com/a-lafon/postgres-dba-mcp
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/jackc/pgpassfile v1.0.0
