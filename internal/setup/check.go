@@ -14,14 +14,10 @@ import (
 
 const checkTimeout = 15 * time.Second
 
-// checkSQL reads the server version, the role, whether the role may write to a table or create one in a schema,
-// and the extensions the skills rely on. has_table_privilege with a list is true when any of the privileges is held.
+// checkSQL reads the server version, the role, the schemas the role may create objects in, and the extensions the
+// skills rely on. Whether the role may write to a table is read by the server's own role audit.
 // Before PostgreSQL 15 every role may create in schema public unless that grant was revoked.
 const checkSQL = `SELECT current_setting('server_version'), current_user,
-  EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-            AND n.nspname NOT LIKE 'pg_toast%'
-            AND has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')),
   coalesce((SELECT array_agg(n.nspname::text ORDER BY n.nspname) FROM pg_namespace n
             WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
               AND n.nspname NOT LIKE 'pg_temp%' AND has_schema_privilege(n.oid, 'CREATE')), '{}'),
@@ -61,10 +57,10 @@ func check(ctx context.Context, dsn string) (report, error) {
 		return r, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if err := tx.QueryRow(ctx, checkSQL).Scan(&r.version, &r.role, &r.canWrite, &r.createIn, &r.statements, &r.hypopg); err != nil {
+	if err := tx.QueryRow(ctx, checkSQL).Scan(&r.version, &r.role, &r.createIn, &r.statements, &r.hypopg); err != nil {
 		return r, fmt.Errorf("check the role: %w", err)
 	}
-	if r.warnings, err = db.AuditRole(ctx, tx); err != nil {
+	if r.warnings, r.canWrite, err = db.AuditRole(ctx, tx); err != nil {
 		return r, fmt.Errorf("check the role: %w", err)
 	}
 	return r, nil
@@ -72,9 +68,6 @@ func check(ctx context.Context, dsn string) (report, error) {
 
 func (s *session) printReport(r report) {
 	s.say("✓", "Connected to PostgreSQL %s as %s", r.version, r.role)
-	if r.canWrite {
-		s.say("!", "Role %s can write to tables: the server stays read-only, but a role with SELECT only is the real barrier (README, Read-only role)", r.role)
-	}
 	if len(r.createIn) > 0 {
 		hint := ""
 		if slices.Contains(r.createIn, "public") {

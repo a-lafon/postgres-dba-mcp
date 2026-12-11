@@ -28,8 +28,9 @@ const extensionObject = `EXISTS (SELECT 1 FROM pg_depend d
                     WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`
 
 // auditRoleSQL reads the attributes of the current role, its (transitive) memberships, the user tables PUBLIC may
-// select from (on the table or on a column) and the SECURITY DEFINER functions the role may execute. Lists hold at
-// most 6 names, for 5 shown and an ellipsis.
+// select from (on the table or on a column), the SECURITY DEFINER functions the role may execute, and the user
+// tables and views it may write to: INSERT or UPDATE on the table or on a column, DELETE or TRUNCATE, held or
+// reached by SET ROLE, as anyone holding its password can. Lists hold at most 6 names, for 5 shown and an ellipsis.
 const auditRoleSQL = `WITH RECURSIVE ` + auditLabel + ` m(roleid) AS (
   SELECT oid FROM pg_roles WHERE rolname = current_user
   UNION
@@ -46,6 +47,16 @@ secdef AS (
   SELECT format('%I.%I', n.nspname, p.proname) AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
     AND has_schema_privilege(n.oid, 'USAGE') AND has_function_privilege(p.oid, 'EXECUTE')
+),
+setroles AS (
+  SELECT oid FROM pg_roles WHERE pg_has_role(oid, 'MEMBER') AND NOT pg_has_role(oid, 'USAGE')
+),
+writable AS (
+  SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ` + userRelations + `
+    AND coalesce(has_any_column_privilege(c.oid, 'INSERT, UPDATE') OR has_table_privilege(c.oid, 'DELETE, TRUNCATE')
+      OR EXISTS (SELECT 1 FROM setroles s WHERE has_any_column_privilege(s.oid, c.oid, 'INSERT, UPDATE')
+                                             OR has_table_privilege(s.oid, c.oid, 'DELETE, TRUNCATE')), false)
 )
 SELECT r.rolname, r.rolsuper, r.rolbypassrls,
   coalesce((SELECT array_agg(g.rolname::text ORDER BY g.rolname) FROM m JOIN pg_roles g ON g.oid = m.roleid
@@ -55,7 +66,8 @@ SELECT r.rolname, r.rolsuper, r.rolbypassrls,
             AND n.nspname NOT IN ('pg_catalog', 'information_schema')),
   current_setting('server_version_num')::int,
   (SELECT count(*) FROM pub), coalesce((SELECT (array_agg(name ORDER BY name))[1:6] FROM pub), '{}'),
-  (SELECT count(*) FROM secdef), coalesce((SELECT (array_agg(name ORDER BY name))[1:6] FROM secdef), '{}')
+  (SELECT count(*) FROM secdef), coalesce((SELECT (array_agg(name ORDER BY name))[1:6] FROM secdef), '{}'),
+  (SELECT count(*) FROM writable), coalesce((SELECT (array_agg(name ORDER BY name))[1:6] FROM writable), '{}')
 FROM pg_roles r WHERE r.rolname = current_user`
 
 // readAccessSQL counts the user tables and views, and those the current role may read: SELECT on the table or on
@@ -103,10 +115,6 @@ var auditMemberships = []struct{ role, text string }{
 	{"azure_pg_admin", "has cloud admin rights (azure_pg_admin)"},
 }
 
-// statsRoles are the built-in roles that read statistics and settings, not table rows: a membership of one of them
-// is no warning.
-var statsRoles = []string{"pg_monitor", "pg_read_all_settings", "pg_read_all_stats", "pg_stat_scan_tables"}
-
 // startAudit launches the role audit after a successful connection, unless it ran already, is running,
 // or the access mode is unrestricted. A failed audit goes back to idle so the next connection runs it again.
 func (d *DB) startAudit() {
@@ -132,7 +140,7 @@ func (d *DB) runAudit() {
 		if err != nil {
 			return err
 		}
-		warnings, err := AuditRole(ctx, tx)
+		warnings, _, err := AuditRole(ctx, tx)
 		lines = append([]string{a.String()}, warnings...)
 		return err
 	})
@@ -187,18 +195,19 @@ func names(list []string, total int64) string {
 }
 
 // AuditRole returns the warnings about the role of tx: a server newer than the tested ones, superuser, row-level
-// security bypass, privileged or other memberships, owned tables, user tables granted to PUBLIC, executable
-// SECURITY DEFINER functions. It returns no warning for a role that holds only the rights it was granted to read.
-func AuditRole(ctx context.Context, tx pgx.Tx) ([]string, error) {
-	var warnings []string
+// security bypass, privileged memberships, owned tables, tables it may write to, user tables granted to PUBLIC,
+// executable SECURITY DEFINER functions. writes says whether it may write to a table. A membership in any other
+// role is no warning of its own: what the role reads through it is counted by ReadAccess, and what it writes
+// through it is reported here. It returns no warning for a role that holds only the rights it was granted to read.
+func AuditRole(ctx context.Context, tx pgx.Tx) (warnings []string, writes bool, err error) {
 	var name string
 	var super, bypass, owns bool
-	var roles, pub, secdef []string
+	var roles, pub, secdef, writable []string
 	var versionNum int
-	var pubCount, secdefCount int64
+	var pubCount, secdefCount, writableCount int64
 	if err := tx.QueryRow(ctx, auditRoleSQL).Scan(&name, &super, &bypass, &roles, &owns, &versionNum,
-		&pubCount, &pub, &secdefCount, &secdef); err != nil {
-		return nil, err
+		&pubCount, &pub, &secdefCount, &secdef, &writableCount, &writable); err != nil {
+		return nil, false, err
 	}
 	if w := versionWarning(versionNum); w != "" {
 		warnings = append(warnings, w)
@@ -210,21 +219,17 @@ func AuditRole(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	if bypass {
 		warnings = append(warnings, prefix+"bypasses row-level security")
 	}
-	var others []string
 	for _, r := range roles {
-		i := slices.IndexFunc(auditMemberships, func(m struct{ role, text string }) bool { return m.role == r })
-		switch {
-		case i >= 0:
+		if i := slices.IndexFunc(auditMemberships, func(m struct{ role, text string }) bool { return m.role == r }); i >= 0 {
 			warnings = append(warnings, prefix+auditMemberships[i].text)
-		case !slices.Contains(statsRoles, r):
-			others = append(others, r)
 		}
-	}
-	if len(others) > 0 {
-		warnings = append(warnings, prefix+"is a member of "+strings.Join(others, ", ")+", and holds what they were granted")
 	}
 	if owns {
 		warnings = append(warnings, prefix+"owns tables; prefer a role with SELECT only")
+	}
+	if writableCount > 0 {
+		warnings = append(warnings, fmt.Sprintf("%scan write to %d table(s) or view(s), with its own rights or those of a role it is a member of: %s; restricted mode refuses writes, but only a role with SELECT only holds for every client",
+			prefix, writableCount, names(writable, writableCount)))
 	}
 	if pubCount > 0 {
 		warnings = append(warnings, fmt.Sprintf("%s%d table(s) or view(s) readable by every role through a grant to PUBLIC: %s",
@@ -234,5 +239,5 @@ func AuditRole(ctx context.Context, tx pgx.Tx) ([]string, error) {
 		warnings = append(warnings, fmt.Sprintf("%scan execute %d SECURITY DEFINER function(s), which run with their owner's rights (PostgreSQL grants EXECUTE to PUBLIC by default): %s",
 			prefix, secdefCount, names(secdef, secdefCount)))
 	}
-	return warnings, nil
+	return warnings, writableCount > 0, nil
 }

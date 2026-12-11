@@ -4,6 +4,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -156,8 +157,8 @@ func TestRoleAuditReadAccess(t *testing.T) {
 		"CREATE TABLE public.a (id int)",
 		"CREATE TABLE public.b (id int, secret text)",
 		"CREATE VIEW public.v AS SELECT id FROM public.a")
-	want := "role audit_reader: reads 0 of 3 tables and views\n" +
-		"WARNING: role audit_reader: is a member of audit_group, and holds what they were granted\n"
+	// A membership alone is no warning: the group holds nothing yet.
+	want := "role audit_reader: reads 0 of 3 tables and views\n"
 	if got := audit(); got != want {
 		t.Errorf("log:\n%s\nwant:\n%s", got, want)
 	}
@@ -168,11 +169,90 @@ func TestRoleAuditReadAccess(t *testing.T) {
 		"GRANT pg_read_all_data TO audit_reader")
 	want = "role audit_reader: reads 3 of 3 tables and views: public.a, public.b, public.v\n" +
 		"WARNING: role audit_reader: reads every table (pg_read_all_data)\n" +
-		"WARNING: role audit_reader: is a member of audit_group, and holds what they were granted\n" +
 		"WARNING: role audit_reader: 1 table(s) or view(s) readable by every role through a grant to PUBLIC: public.b\n" +
 		"WARNING: role audit_reader: can execute 1 SECURITY DEFINER function(s), which run with their owner's rights (PostgreSQL grants EXECUTE to PUBLIC by default): public.peek\n"
 	if got := audit(); got != want {
 		t.Errorf("log:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A read-only group gives no warning. A write privilege does, however the role holds it: on the table or on one
+// column, by its own grant, through a group, or through a role it can only switch to with SET ROLE.
+func TestRoleAuditWritePrivileges(t *testing.T) {
+	a := admin(t)
+	ctx := context.Background()
+	for _, s := range []string{
+		"CREATE ROLE audit_writer LOGIN PASSWORD 'pgdba'",
+		"CREATE ROLE audit_wgroup",
+		// audit_writer inherits from audit_wmid, which inherits nothing: audit_wset is reached by SET ROLE only.
+		"CREATE ROLE audit_wmid NOINHERIT",
+		"CREATE ROLE audit_wset",
+		"GRANT audit_wgroup, audit_wmid TO audit_writer",
+		"GRANT audit_wset TO audit_wmid",
+	} {
+		if _, err := a.Exec(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), testpg.Admin(t))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = c.Close(context.Background()) }()
+		for _, s := range []string{"DROP OWNED BY audit_writer, audit_wgroup, audit_wmid, audit_wset", "DROP ROLE audit_writer", "DROP ROLE audit_wgroup", "DROP ROLE audit_wmid", "DROP ROLE audit_wset"} {
+			if _, err := c.Exec(context.Background(), s); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	name := testpg.TempDB(t)
+	tdb, err := pgx.Connect(ctx, testpg.DSN(testpg.Admin(t), name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tdb.Close(ctx) }()
+	u, err := url.Parse(testpg.DSN(testpg.RO(t), name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword("audit_writer", "pgdba")
+	audit := func() string {
+		t.Helper()
+		logs := captureLog(t)
+		d := open(t, u.String())
+		scalar[int](t, d, "SELECT 1")
+		waitAudit(t, d)
+		return logs()
+	}
+	run := func(stmts ...string) {
+		t.Helper()
+		for _, s := range stmts {
+			if _, err := tdb.Exec(ctx, s); err != nil {
+				t.Fatalf("%s: %v", s, err)
+			}
+		}
+	}
+	const warning = "WARNING: role audit_writer: can write to %s; restricted mode refuses writes, but only a role with SELECT only holds for every client\n"
+	const how = ", with its own rights or those of a role it is a member of: "
+
+	run("CREATE TABLE public.a (id int)", "CREATE TABLE public.b (id int, note text)", "CREATE TABLE public.c (id int)",
+		"CREATE TABLE public.d (id int)", "GRANT SELECT ON public.a TO audit_wgroup")
+	if got, want := audit(), "role audit_writer: reads 1 of 4 tables and views: public.a\n"; got != want {
+		t.Errorf("read-only group, log:\n%s\nwant:\n%s", got, want)
+	}
+
+	run("GRANT UPDATE (note) ON public.b TO audit_writer")
+	if got, want := audit(), "role audit_writer: reads 1 of 4 tables and views: public.a\n"+
+		fmt.Sprintf(warning, "1 table(s) or view(s)"+how+"public.b"); got != want {
+		t.Errorf("column grant, log:\n%s\nwant:\n%s", got, want)
+	}
+
+	run("GRANT TRUNCATE ON public.c TO audit_wset", "GRANT INSERT ON public.a TO audit_wgroup", "GRANT DELETE ON public.d TO PUBLIC")
+	if got, want := audit(), "role audit_writer: reads 1 of 4 tables and views: public.a\n"+
+		fmt.Sprintf(warning, "4 table(s) or view(s)"+how+"public.a, public.b, public.c, public.d"); got != want {
+		t.Errorf("group, SET ROLE and PUBLIC, log:\n%s\nwant:\n%s", got, want)
 	}
 }
 
