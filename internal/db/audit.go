@@ -2,12 +2,14 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/puddle/v2"
 
 	"github.com/a-lafon/postgres-steward-mcp/internal/config"
 )
@@ -120,7 +122,8 @@ var auditMemberships = []struct{ role, text string }{
 }
 
 // startAudit launches the role audit after a successful connection, unless it ran already, is running,
-// or the access mode is unrestricted. A failed audit goes back to idle so the next connection runs it again.
+// or the access mode is unrestricted. A failed audit logs its error once and goes back to idle so the next
+// connection runs it again.
 func (d *DB) startAudit() {
 	if d.cfg.AccessMode == config.Unrestricted {
 		return
@@ -152,6 +155,12 @@ func (d *DB) runAudit() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err != nil {
+		// Logged once: an audit that always fails would otherwise repeat the line on every call. A pool closed
+		// under the audit is a shutdown, not a failure.
+		if !d.auditFailed && !errors.Is(err, puddle.ErrClosedPool) {
+			d.auditFailed = true
+			logf("WARNING: role audit failed: %v", err)
+		}
 		d.audit = auditIdle
 		return
 	}

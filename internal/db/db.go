@@ -150,6 +150,7 @@ type DB struct {
 	vectors     map[uint32]bool // last answer of VectorTypes
 	vectorsRead time.Time
 	audit       auditState
+	auditFailed bool          // a failure of the role audit was logged; later ones stay silent
 	auditDone   chan struct{} // closed once the role audit has completed
 }
 

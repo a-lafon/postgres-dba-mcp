@@ -459,7 +459,7 @@ After the first connection the server logs on stderr what the role reads, `role 
 - can read user tables or views through a grant to `PUBLIC`, on the table or on a column;
 - can execute `SECURITY DEFINER` functions, which run with their owner's rights. PostgreSQL grants `EXECUTE` on a new function to `PUBLIC` by default.
 
-It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against.
+It also warns when PostgreSQL is newer than 18, the newest version whose built-in functions the restricted-mode denylist was checked against. When the audit itself fails, it logs `WARNING: role audit failed: <error>` once, and runs again with the next tool call.
 
 With `--require-observer`, the server connects at startup instead of at the first call, and exits with code 1 when the role is a superuser or a member of `pg_read_all_data`, when it can read at least one user table or view, or when it cannot check. A table or view counts when the role, or a role it can switch to with `SET ROLE`, has `SELECT` on it or on one of its columns, with or without `USAGE` on its schema: `pg_stats` shows the most common values of every table the role may select from. The objects of an extension count too, except those every role or `pg_monitor` may read, such as the `pg_stat_statements` view.
 
