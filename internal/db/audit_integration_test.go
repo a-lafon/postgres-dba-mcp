@@ -256,6 +256,78 @@ func TestRoleAuditWritePrivileges(t *testing.T) {
 	}
 }
 
+// A built-in role that writes, locks or checkpoints is warned about by name: on a database that has no table yet,
+// no count of writable tables shows it.
+func TestRoleAuditBuiltinWriteRoles(t *testing.T) {
+	a := admin(t)
+	ctx := context.Background()
+	var version int
+	if err := a.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Exec(ctx, "CREATE ROLE audit_builtin LOGIN PASSWORD 'pgdba'"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), testpg.Admin(t))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = c.Close(context.Background()) }()
+		if _, err := c.Exec(context.Background(), "DROP ROLE audit_builtin"); err != nil {
+			t.Error(err)
+		}
+	})
+	// In the order of the role names, which is the order of the warnings.
+	want := "role audit_builtin: reads 0 of 0 tables and views\n"
+	for _, g := range []struct {
+		since      int
+		role, text string
+	}{
+		{150000, "pg_checkpoint", "can run CHECKPOINT (pg_checkpoint)"},
+		{160000, "pg_create_subscription", "can create subscriptions (pg_create_subscription)"},
+		{170000, "pg_maintain", "can run VACUUM, CLUSTER, REINDEX and LOCK TABLE on every table (pg_maintain)"},
+		{140000, "pg_write_all_data", "writes to every table, those created later too (pg_write_all_data)"},
+	} {
+		if version < g.since {
+			continue
+		}
+		if _, err := a.Exec(ctx, "GRANT "+g.role+" TO audit_builtin"); err != nil {
+			t.Fatal(err)
+		}
+		want += "WARNING: role audit_builtin: " + g.text + "\n"
+	}
+	u, err := url.Parse(testpg.DSN(testpg.RO(t), testpg.TempDB(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword("audit_builtin", "pgdba")
+
+	logs := captureLog(t)
+	d := open(t, u.String())
+	scalar[int](t, d, "SELECT 1")
+	waitAudit(t, d)
+	if got := logs(); got != want {
+		t.Errorf("log:\n%s\nwant:\n%s", got, want)
+	}
+
+	// setup takes its "can only read" from this answer: no table exists, and the role still writes to the next one.
+	c, err := pgx.Connect(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	tx, err := c.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, writes, err := AuditRole(ctx, tx); err != nil || !writes {
+		t.Errorf("AuditRole: writes = %v, err = %v; want true for a member of pg_write_all_data", writes, err)
+	}
+}
+
 // A table counts as read whenever the role may select from it: pg_stats shows its values without USAGE on the
 // schema, an extension may own it, and a role reached by SET ROLE reads for whoever holds the password.
 func TestRoleAuditCountsEveryWayToRead(t *testing.T) {
