@@ -263,9 +263,11 @@ func specSnapshot() snapshot {
 	resolveRoots(rows)
 	lock := "Lock: transactionid"
 	sessions := []session{
-		{pid: 4790, user: ptr("app"), application: ptr("api"), state: ptr("idle in transaction"), txAge: ptr("00:05:03"),
+		{pid: 4790, user: ptr("app"), application: ptr("api"), state: ptr("idle in transaction"),
+			txStart: ptr("2026-03-02 10:09:00.123456+00"), txAge: ptr("00:05:03"),
 			queryAge: ptr("00:05:02"), wait: ptr("Client: ClientRead"), query: &q},
-		{pid: 4821, user: ptr("app"), application: ptr("api"), state: ptr("active"), txAge: ptr("00:02:14"),
+		{pid: 4821, user: ptr("app"), application: ptr("api"), state: ptr("active"),
+			txStart: ptr("2026-03-02 10:11:49.5+00"), txAge: ptr("00:02:14"),
 			queryAge: ptr("00:02:14"), wait: &lock, query: &q},
 	}
 	return snapshot{rows: rows, chains: buildChains(rows), sessions: sessions, hasStats: true, role: "pgdba_ro", elapsed: 12 * time.Millisecond}
@@ -282,9 +284,9 @@ func TestRenderSpecScenario(t *testing.T) {
 		"4835,00:01:58,relation AccessExclusiveLock on public.orders,4790,4790,idle in transaction,00:05:03,UPDATE orders SET status = $1 WHERE id = $2\n" +
 		"-- 2 rows, 12 ms\n" +
 		"-- open transactions, oldest first\n" +
-		"pid,user,application,state,tx_age,query_age,wait_event,query\n" +
-		"4790,app,api,idle in transaction,00:05:03,00:05:02,Client: ClientRead,UPDATE orders SET status = $1 WHERE id = $2\n" +
-		"4821,app,api,active,00:02:14,00:02:14,Lock: transactionid,UPDATE orders SET status = $1 WHERE id = $2\n" +
+		"pid,user,application,state,tx_start,tx_age,query_age,wait_event,query\n" +
+		"4790,app,api,idle in transaction,2026-03-02 10:09:00.123456+00,00:05:03,00:05:02,Client: ClientRead,UPDATE orders SET status = $1 WHERE id = $2\n" +
+		"4821,app,api,active,2026-03-02 10:11:49.5+00,00:02:14,00:02:14,Lock: transactionid,UPDATE orders SET status = $1 WHERE id = $2\n" +
 		"-- 2 rows, 12 ms\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -297,7 +299,7 @@ func TestRenderEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "-- no lock wait in progress\n-- open transactions, oldest first\n" +
-		"pid,user,application,state,tx_age,query_age,wait_event,query\n-- 0 rows, 0.0 ms\n"
+		"pid,user,application,state,tx_start,tx_age,query_age,wait_event,query\n-- 0 rows, 0.0 ms\n"
 	if got != want {
 		t.Errorf("got %q", got)
 	}
@@ -323,7 +325,7 @@ func TestRenderDegraded(t *testing.T) {
 		"-- 2 rows, 12 ms\n" +
 		"-- open transactions, oldest first\n" +
 		"-- 3 sessions of other roles not listed: grant pg_read_all_stats to pgdba_ro to read their transactions\n" +
-		"pid,user,application,state,tx_age,query_age,wait_event,query\n" +
+		"pid,user,application,state,tx_start,tx_age,query_age,wait_event,query\n" +
 		"-- 0 rows, 12 ms\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)

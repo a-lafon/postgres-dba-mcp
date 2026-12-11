@@ -13,7 +13,7 @@ const emptyLine = "-- no lock wait in progress\n"
 
 var columns = []string{"blocked_pid", "waiting", "lock", "blocking_pid", "root_pid", "blocking_state", "tx_age", "blocking_query"}
 
-var sessionColumns = []string{"pid", "user", "application", "state", "tx_age", "query_age", "wait_event", "query"}
+var sessionColumns = []string{"pid", "user", "application", "state", "tx_start", "tx_age", "query_age", "wait_event", "query"}
 
 // sessionReserve is the room the lock part leaves to the open transactions: their notes, header and footer.
 const sessionReserve = 400
@@ -38,7 +38,7 @@ func renderSessions(s snapshot, cfg *config.Config, maxBytes int) (string, error
 	rows := make([][]format.Cell, len(s.sessions))
 	for i, x := range s.sessions {
 		rows[i] = []format.Cell{cell(strconv.Itoa(int(x.pid))), opt(x.user), opt(x.application), opt(x.state),
-			opt(x.txAge), opt(x.queryAge), opt(x.wait), opt(x.query)}
+			opt(x.txStart), opt(x.txAge), opt(x.queryAge), opt(x.wait), opt(x.query)}
 	}
 	prefix := "-- open transactions, oldest first"
 	if s.hiddenSessions > 0 {

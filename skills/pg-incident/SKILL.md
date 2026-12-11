@@ -11,7 +11,7 @@ The tools below come from one PostgreSQL MCP server, whatever name it is registe
 
 ## Steps
 
-1. **Lock waits and open transactions.** `analyze_locks` shows who is blocked, who blocks them, through how many hops and for how long. The root of a chain is the session that blocks others and waits on nothing; its victims are not the problem. Below the lock waits it lists the sessions of the database that hold a transaction open, oldest first: pid, user, application, state, transaction age, query age, wait event and query, with literals erased (`$1`). Look for `idle in transaction` sessions with an old `tx_age` (they hold locks and stop vacuum), long-running active queries, and many sessions waiting on the same `wait_event`.
+1. **Lock waits and open transactions.** `analyze_locks` shows who is blocked, who blocks them, through how many hops and for how long. The root of a chain is the session that blocks others and waits on nothing; its victims are not the problem. Below the lock waits it lists the sessions of the database that hold a transaction open, oldest first: pid, user, application, state, transaction start (`tx_start`), transaction age, query age, wait event and query, with literals erased (`$1`). Look for `idle in transaction` sessions with an old `tx_age` (they hold locks and stop vacuum), long-running active queries, and many sessions waiting on the same `wait_event`.
 2. **Capacity.** `analyze_db_health` with `health_type: connection,vacuum,replication`: connection use against `max_connections`, transaction ID wraparound, replication lag and inactive slots holding WAL.
 
 Do not start with `get_top_queries`: its numbers add up since the last statistics reset and do not show what is happening now. Use it only afterwards, to explain a query found in step 1.
@@ -26,9 +26,13 @@ Do not start with `get_top_queries`: its numbers add up since the last statistic
 ## Answer
 
 - The root pid, its user and application, its query, how long its transaction has been open, and how many sessions it blocks.
-- The action, for a person to take after checking what the session is doing:
-  - `SELECT pg_cancel_backend(<pid>);` cancels the running query and keeps the session;
-  - `SELECT pg_terminate_backend(<pid>);` ends the session and rolls back its transaction.
+- The action, for a person to take after checking what the session is doing. Write the command with the pid and the `tx_start` of the root, copied as they are from the open transactions of `analyze_locks`: together they name one transaction, so the command does nothing if that transaction is over when it is pasted, or if the pid belongs to another session by then.
+  - While the root is `active`, cancel its query and keep the session:
+    `SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid = <pid> AND xact_start = '<tx_start>' AND backend_type = 'client backend';`
+  - When the root is `idle in transaction`, or still holds the lock after the cancel, end the session, which rolls back its transaction:
+    `SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE pid = <pid> AND xact_start = '<tx_start>' AND backend_type = 'client backend';`
+  - Say that a result of zero rows means the transaction was already over, and that `analyze_locks` must then be read again.
+  - If the root is not in the open transactions, or its `tx_start` is `\N`, give no command and say what is missing: a command with the pid alone could end another session.
 - What to change so it does not come back (`idle_in_transaction_session_timeout`, `lock_timeout` on migrations, a pooler).
 
 The MCP server is read-only and must stay so: never run `pg_cancel_backend` or `pg_terminate_backend` yourself, and never try to through `execute_sql`.
