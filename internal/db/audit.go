@@ -107,6 +107,10 @@ func versionWarning(versionNum int) string {
 // auditMemberships maps a privileged membership to the text of its warning.
 var auditMemberships = []struct{ role, text string }{
 	{"pg_read_all_data", "reads every table (pg_read_all_data)"},
+	{"pg_write_all_data", "writes to every table, those created later too (pg_write_all_data)"},
+	{"pg_maintain", "can run VACUUM, CLUSTER, REINDEX and LOCK TABLE on every table (pg_maintain)"},
+	{"pg_checkpoint", "can run CHECKPOINT (pg_checkpoint)"},
+	{"pg_create_subscription", "can create subscriptions (pg_create_subscription)"},
 	{"pg_read_server_files", "can read server files (pg_read_server_files)"},
 	{"pg_write_server_files", "can write server files (pg_write_server_files)"},
 	{"pg_execute_server_program", "can run server programs (pg_execute_server_program)"},
@@ -239,5 +243,6 @@ func AuditRole(ctx context.Context, tx pgx.Tx) (warnings []string, writes bool, 
 		warnings = append(warnings, fmt.Sprintf("%scan execute %d SECURITY DEFINER function(s), which run with their owner's rights (PostgreSQL grants EXECUTE to PUBLIC by default): %s",
 			prefix, secdefCount, names(secdef, secdefCount)))
 	}
-	return warnings, writableCount > 0, nil
+	// A superuser and a member of pg_write_all_data write to tables that do not exist yet: the count alone misses them.
+	return warnings, writableCount > 0 || super || slices.Contains(roles, "pg_write_all_data"), nil
 }
