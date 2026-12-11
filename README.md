@@ -13,9 +13,11 @@
 
 <p align="center"><img alt="Three Claude Code questions during an incident on the Pagila sample database: analyze_locks finds an idle billing-api transaction that blocks an update on customer, and shows the queries with their literals erased (email = $1); asked for the row, execute_sql gets permission denied for table customer (SQLSTATE 42501) with a hint that gives the GRANT SELECT, and Claude answers that it cannot show it; explain_query with a hypothetical index shows the estimated cost of a query on rental dropping from 310.44 to 33.80" src="assets/demo.gif" width="860"></p>
 
-Let Claude Code, Codex or any MCP client explore a PostgreSQL database, run SQL, read query plans, test hypothetical indexes, find the slowest queries and check the database's health, without flooding the model's context or escaping read-only mode.
+Let Claude Code, Codex or any MCP client work on a production PostgreSQL database: explore the schema, run SQL, read query plans, test hypothetical indexes, find the slowest queries, see which session blocks which, and check the database's health.
 
-A Model Context Protocol server that gives an AI client compact, bounded access to one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows.
+What the agent may do is decided in PostgreSQL, not in a prompt. The [`role`](#read-only-role) command prints the script of a role that is granted no write privilege and `SELECT` on no table. You open whole tables one by one, knowing that what the agent reads there goes to the model provider. With [one role per person](#who-did-what), PostgreSQL's log says who ran what, and one person's access ends without touching anyone else's.
+
+A Model Context Protocol server for one PostgreSQL database, with four optional [agent skills](#skills) that turn its tools into DBA workflows.
 
 > On GitHub, this page follows the `main` branch, which can be ahead of the latest release. Each release keeps its own README on its tag: [releases](https://github.com/a-lafon/postgres-steward-mcp/releases).
 
@@ -47,27 +49,33 @@ The integration tests run on every pull request, on PostgreSQL 14 to 18:
 
 ## How it compares with other Postgres MCP servers
 
-Features only, no measurements, read from each project's code or documentation at its latest release on 2026-11-25.
+Features only, no measurements, read from each project's code or documentation at its latest release on 2026-12-11. "None found" means that a search of the code and the documentation found nothing, not that the feature is proven absent.
 
-Postgres Steward is the choice when an AI agent must read one PostgreSQL database without being able to write to it and without filling its context: it is read-only by default, checks every statement with PostgreSQL's parser, and caps every result.
+Postgres Steward is the choice for a team without a DBA that lets an AI agent work on one production PostgreSQL database: the DBA tools (plans, hypothetical indexes, slow queries, locks, health), a role that is granted no write privilege and only the tables you open, and a name on every session.
 
-Choose DBHub or MCP Toolbox to reach MySQL, SQL Server or other databases from one server. Choose Microsoft postgres-mcp if the agent must write or bulk-load CSV files. @modelcontextprotocol/server-postgres is deprecated, and its read-only transaction can be ended by a `COMMIT` in the SQL.
+Choose pgEdge Postgres MCP for user accounts and tokens held by the server over HTTP. Choose DBHub or MCP Toolbox to reach MySQL, SQL Server or other databases from one server. Choose Microsoft postgres-mcp (preview, closed source) if the agent must write or bulk-load CSV files. For single sign-on, data masking or approval of writes, look at an access gateway that sits in front of the database, such as Bytebase, Teleport or hoop.dev: Postgres Steward does none of the three. @modelcontextprotocol/server-postgres is deprecated, and its read-only transaction can be ended by a `COMMIT` in the SQL.
 
-| | Postgres Steward | [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) | [DBHub](https://github.com/bytebase/dbhub) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) (`--prebuilt postgres`) | [server-postgres](https://www.npmjs.com/package/@modelcontextprotocol/server-postgres) | [Microsoft postgres-mcp](https://github.com/microsoft/postgres-mcp) |
-|---|---|---|---|---|---|---|
-| Version | 1.0.0 | 0.3.0 | 2.1.0 | 1.18.0 | 0.6.2 | 0.3.1 (preview) |
-| Status | maintained | last release 0.3.0, May 2025; commits on `main` in November 2026 | maintained | maintained | deprecated, repository archived | maintained |
-| License | MIT | MIT | MIT | Apache-2.0 | MIT | proprietary |
-| Databases | PostgreSQL | PostgreSQL | PostgreSQL, MySQL, SQL Server, SQLite and others | PostgreSQL, MySQL, Spanner and others | PostgreSQL | PostgreSQL |
-| Read-only by default | yes | no (`--access-mode=restricted`) | no (`readonly = true` per tool) | no option, relies on the role | yes | query tool yes; write tools unless `access_mode: ro` |
-| Read-only check | parser (libpg_query), function check, read-only transaction | parser (pglast), function allowlist, read-only transaction | parser (libpg-query), function deny-list, read-only transaction | none | read-only transaction, which a `COMMIT` in the SQL ends | not documented |
-| Tools by default | 10 | 9 | 2 | 29 | 1 | 13 |
-| EXPLAIN with hypothetical indexes | yes | yes | no | no | no | not documented |
-| Index recommendations | yes | yes | no | no | no | not documented |
-| Top queries (`pg_stat_statements`) | yes | yes | no | yes | no | diagnostic metrics tool, contents not documented |
-| Lock analysis | yes | no | no | yes | no | diagnostic metrics tool, contents not documented |
-| Result size cap | rows, bytes and cell length, by default | none | optional `max_rows` | none | none | not documented |
-| Result format | CSV | Python `repr` text | JSON | JSON | JSON | CSV |
+| | Postgres Steward | [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) | [pgEdge Postgres MCP](https://github.com/pgEdge/pgedge-postgres-mcp) | [DBHub](https://github.com/bytebase/dbhub) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) (`--prebuilt postgres`) |
+|---|---|---|---|---|---|
+| Version | 1.0.0 | 0.3.0 | 1.2.0 | 2.2.0 | 1.20.0 |
+| Status | maintained | last release 0.3.0, May 2025; commits on `main` in November 2026 | maintained | maintained | maintained |
+| License | MIT | MIT | PostgreSQL | MIT | Apache-2.0 |
+| Databases | PostgreSQL | PostgreSQL | PostgreSQL | PostgreSQL, MySQL, SQL Server, SQLite and others | PostgreSQL, MySQL, Spanner and others |
+| **On production** | | | | | |
+| Read-only by default | yes | no (`--access-mode=restricted`) | yes (`allow_writes: false`) | no (`readonly = true` per tool) | no option, relies on the role |
+| Read-only check | parser (libpg_query), function check, read-only transaction | parser (pglast), function allowlist, read-only transaction | read-only transaction, and a text guard its code calls "not a security boundary" | parser (libpg-query), function deny-list, read-only transaction | none |
+| Script of a least-privilege role | yes, printed by `role`: no write privilege, no table | no, advice in the README | no, a recipe in the documentation that grants `SELECT` on all tables | no, advice in the documentation | none found |
+| Checks what its own role may do | yes, at startup | none found | none found | none found | none found |
+| Result size cap | rows, bytes and cell length, by default | none | 100 rows by default, 1000 at most | optional `max_rows` | none |
+| **Who did what** | | | | | |
+| Tells people apart | a name per person in `application_name`, or one PostgreSQL role per person | no, one shared URI | user accounts and tokens in the server (HTTP), over one shared database connection | no, one shared token (HTTP) | optional SQL comment with a user id the client supplies |
+| Literals erased from the query texts its tools show | yes | none found | no such tool | no such tool | no |
+| **DBA tools** | | | | | |
+| EXPLAIN with hypothetical indexes | yes | yes | none found | no | no |
+| Index recommendations | yes | yes | no | no | no |
+| Top queries (`pg_stat_statements`) | yes | yes | no | no | yes |
+| Lock analysis | yes | no | no | no | yes |
+| Tools by default | 10 | 9 | 7 | 2 | 29 |
 
 ## What the model receives
 
@@ -469,7 +477,16 @@ It keeps letters, digits, `.`, `_` and `-`, any other character becomes `_`, and
 
 PostgreSQL does not check this name: whoever holds the credentials of the role can declare another one, with this server or with `psql`. It says whose agent ran a statement among people who do not lie about it. In a Docker container and with the [HTTP transports](#http-transport), the system account is the one the server runs as, not a person: give the name in the URI.
 
-**Verified: one role per person.** Create one role per person, `role --name steward_alice`, each with its own password. PostgreSQL then verifies who connects. The role is in PostgreSQL's log wherever `log_line_prefix` has `%u`, in `pg_stat_activity` and in `pg_stat_statements`, and no client can declare another. `CONNECTION LIMIT 5` then holds per person. To take someone's access away: `ALTER ROLE steward_alice NOLOGIN`, then end their open sessions. To open the same tables to several people, grant them to a group instead of passing `--table` for each person:
+**Verified: one role per person.** Create one role per person, `role --name steward_alice`, each with its own password. PostgreSQL then verifies who connects. The role is in PostgreSQL's log wherever `log_line_prefix` has `%u`, in `pg_stat_activity` and in `pg_stat_statements`, and no client can declare another. `CONNECTION LIMIT 5` then holds per person.
+
+To take one person's access away, as a superuser. Nobody else's role, password or configuration changes:
+
+```sql
+ALTER ROLE steward_alice NOLOGIN;  -- refuses new connections
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'steward_alice';  -- ends the open sessions
+```
+
+To open the same tables to several people, grant them to a group instead of passing `--table` for each person:
 
 ```sql
 CREATE ROLE steward_finance NOLOGIN;
@@ -480,7 +497,7 @@ GRANT steward_finance TO steward_alice, steward_bob;
 
 The line the server logs at startup counts the tables the role reads through the group with the others.
 
-**What PostgreSQL logs.** The script of [`role`](#read-only-role) sets `log_statement = 'all'` on the role: PostgreSQL writes every statement the role runs to its own log, whether it comes from the server or from any other client. A session cannot switch that off, because only a superuser sets `log_statement`. The server starts each transaction with a statement that holds its application name, so the log says who ran what even where `log_line_prefix` has no `%a`, as with the default of Amazon RDS (`%t:%r:%u@%d:[%p]:`):
+**What PostgreSQL logs.** The script of [`role`](#read-only-role) sets `log_statement = 'all'` on the role: PostgreSQL writes every statement the role runs to its own log, whether it comes from the server or from any other client. A session cannot switch that off: `log_statement` is set by a superuser or, from PostgreSQL 15 on, by a role granted `SET` on that parameter, which the script does not grant. The server starts each transaction with a statement that holds its application name, so the log says who ran what even where `log_line_prefix` has no `%a`, as with the default of Amazon RDS (`%t:%r:%u@%d:[%p]:`):
 
 ```
 LOG:  statement: begin read only
