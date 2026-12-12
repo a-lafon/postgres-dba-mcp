@@ -1,6 +1,8 @@
-# Migrating from crystaldba/postgres-mcp 0.3.0
+# Migrating to Postgres Steward
 
-crystaldba/postgres-mcp's last commit is from August 2026, and its 0.3.0 no longer installs from PyPI ([#237](https://github.com/crystaldba/postgres-mcp/issues/237)).
+From crystaldba/postgres-mcp 0.3.0, read on. From postgres-dba-mcp 0.4.x, which is Postgres Steward under its former name, go to [Coming from postgres-dba-mcp 0.4.x](#coming-from-postgres-dba-mcp-04x).
+
+crystaldba/postgres-mcp's last release, 0.3.0, is from May 2025 and no longer installs from PyPI ([#237](https://github.com/crystaldba/postgres-mcp/issues/237)).
 
 Postgres Steward keeps the nine tool names and their parameters, so an MCP client configuration usually changes only in its `command`. Everything a user can observe that differs is listed below.
 
@@ -39,7 +41,7 @@ Statements are still limited to one per call in that mode (see the first table).
 | No check of the database role. | After the first connection, a line `role <r>: reads <n> of <m> tables and views` is logged on stderr, and a warning when the role is a superuser, bypasses row-level security, owns tables, can write to a table or view (with its own rights or those of a role it is a member of), has a powerful built-in role or `pg_read_all_data`, can read tables granted to `PUBLIC`, or can execute `SECURITY DEFINER` functions, and when PostgreSQL is newer than 18, the newest version the function denylist was checked against. An audit that fails logs `WARNING: role audit failed: <error>` once and runs again with the next call. Skipped in unrestricted mode. `--require-observer` connects at startup and exits with code 1 when the role can read a user table or view. `postgres-steward-mcp role` prints the script of a role that reads no table, or only the tables named with `--table`. | Use a read-only role. |
 | No documented annotations. | Every tool carries a title and `readOnlyHint` / `destructiveHint` annotations. `destructiveHint` is true only for `execute_sql` in unrestricted mode. | None. |
 | No per-call log. | One stderr line per call: `call tool=<name> ms=<n> status=ok bytes=<n>` (or `status=error sqlstate=<code>`), never with the SQL text. | None. |
-| Tools cannot be switched off. | `--tools` enables groups (`schema`, `query`, `explain`, `stats`, `health`, `index`). Only enabled tools are listed. | Use `--tools=schema,health` for a smaller surface. |
+| Tools cannot be switched off. | `--tools` enables groups (`schema`, `query`, `explain`, `stats`, `health`, `index`, `locks`). Only enabled tools are listed. | Use `--tools=schema,health` for a smaller surface. |
 
 ## HTTP and Docker
 
@@ -47,7 +49,7 @@ Statements are still limited to one per call in that mode (see the first table).
 |---|---|---|
 | **Transports** are `stdio` and `sse`. SSE binds `localhost` by default (`--sse-host`, `--sse-port`), with no check of the caller. | `--transport=sse` is kept but deprecated (a warning is logged). `streamable-http` is added, on `/mcp`. The default bind is `127.0.0.1`. `--sse-host` and `--sse-port` are accepted as aliases of `--host` and `--port`. Binding a non-loopback address requires `--allow-remote`. The `Host` and `Origin` headers are checked (403 on mismatch), and bodies are capped at 1 MiB. | Move clients to `streamable-http` when you can. Behind a different host port, add `--allowed-hosts=localhost:<host port>`. |
 | **Docker image** rewrites `localhost` in `DATABASE_URI` to `host.docker.internal` or `172.17.0.1` (found by ping), and appends `--sse-host=0.0.0.0` for SSE. | No rewriting. Use `host.docker.internal` (Docker Desktop), `--network=host` or the bridge address (Linux) in the URI. For HTTP in a container, pass `--host=0.0.0.0 --allow-remote` and publish the port on the host loopback. The image is distroless, non-root, with the binary as entrypoint. | Put the right host in the URI, and add the HTTP flags to your `docker run`. |
-| Packaged on PyPI and run with `uvx` or Docker. | One static binary per platform (Homebrew, install script, release archives; `go install` builds the WASM parser, about 300 MB at start, or the cgo parser with `CGO_ENABLED=1 go install -tags pgquery_cgo,netgo,osusergo` and a C compiler), and a Docker image on `ghcr.io/a-lafon/postgres-steward-mcp`. | Replace `uvx postgres-mcp` by `postgres-steward-mcp`. |
+| Packaged on PyPI and run with `uvx` or Docker. | One static binary per platform (npm, Homebrew, install script, release archives; `go install` builds the WASM parser, about 300 MB at start, or the cgo parser with `CGO_ENABLED=1 go install -tags pgquery_cgo,netgo,osusergo` and a C compiler), and a Docker image on `ghcr.io/a-lafon/postgres-steward-mcp`. | Replace `uvx postgres-mcp` by `npx -y postgres-steward-mcp`, or by `postgres-steward-mcp` once it is installed. |
 
 ## New flags
 

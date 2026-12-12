@@ -88,7 +88,7 @@ id,txt,empty,num,arr,iv,ts,bin
 -- 2 rows, 2 ms
 ```
 
-Values keep their PostgreSQL text form, `NULL` (`\N`) stays distinct from an empty string, and the footer says how many rows came back and whether anything was cut. The 0.3.0 server returned the same rows as Python `repr`, with no size limit ([MIGRATION.md](MIGRATION.md) has the details).
+Values keep their PostgreSQL text form, `NULL` (`\N`) stays distinct from an empty string, and the footer says how many rows came back and whether anything was cut. crystaldba/postgres-mcp 0.3.0 returns the same rows as Python `repr`, with no size limit ([MIGRATION.md](MIGRATION.md) has the details).
 
 ## Install
 
@@ -685,7 +685,7 @@ What restricted mode does not protect against:
 - **Functions you vouch for.** The gate refuses a `VOLATILE` or `SECURITY DEFINER` function it does not know, but a function you declare `STABLE` is trusted on your word, and one you pass to `--allow-function` is trusted whatever it is, `SECURITY DEFINER` included. Mark `STABLE` only what reads.
 - **Functions reached without being named.** A view's body, a row-level security policy, an operator, a cast, a domain `CHECK` constraint and a parameter default all run functions that the statement never names, so no check sees them, `SECURITY DEFINER` ones included; the same holds for a function that calls another, and for a `STABLE` function that calls a volatile one, since PostgreSQL refuses a direct write there but not an indirect side effect. Each case needs someone to have created that object in the database. PostgreSQL grants `EXECUTE` on a new function to `PUBLIC`, so the role can run these functions until `REVOKE EXECUTE ON FUNCTION … FROM PUBLIC` takes that right away.
 - **Expensive queries.** A heavy but legal `SELECT` runs until `--statement-timeout`.
-- **Unrestricted mode.** `--access-mode=unrestricted` lets `execute_sql` run any single statement with the role's rights and commits it. Truncation bounds what you read, not what runs: a statement that names a function is run to its end, so the database sees all of it and not only the rows you were shown. A statement whose function calls are hidden behind a view, an operator, a cast or a field (`alias.f`) stops at the rows that were fetched. The statement runs inside a transaction, so commands that refuse one (`VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `ALTER SYSTEM`, `CREATE DATABASE`) fail with "cannot run inside a transaction block", as they did in 0.3.0. The server warns on stderr at startup.
+- **Unrestricted mode.** `--access-mode=unrestricted` lets `execute_sql` run any single statement with the role's rights and commits it. Truncation bounds what you read, not what runs: a statement that names a function is run to its end, so the database sees all of it and not only the rows you were shown. A statement whose function calls are hidden behind a view, an operator, a cast or a field (`alias.f`) stops at the rows that were fetched. The statement runs inside a transaction, so commands that refuse one (`VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `ALTER SYSTEM`, `CREATE DATABASE`) fail with "cannot run inside a transaction block", as they did in crystaldba/postgres-mcp 0.3.0. The server warns on stderr at startup.
 - **The HTTP transports have no authentication** (see below).
 
 ## HTTP transport
@@ -722,6 +722,10 @@ On Linux, replace `host.docker.internal` by the address of the host on the bridg
 ## Coming from crystaldba/postgres-mcp 0.3.0
 
 The nine tools of [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0 keep their names and parameters, and `analyze_locks` is a tenth. Switching is one line of client configuration. [MIGRATION.md](MIGRATION.md) lists every difference you can observe.
+
+## Coming from postgres-dba-mcp 0.4.x
+
+postgres-dba-mcp 0.4.x is Postgres Steward under its former name. The tools, their parameters and the flags keep their names; [MIGRATION.md](MIGRATION.md#coming-from-postgres-dba-mcp-04x) lists what you install, type or match on that changes.
 
 ## Security policy and contributing
 
