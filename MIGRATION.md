@@ -169,7 +169,7 @@ postgres-dba-mcp 0.4.x is Postgres Steward under its former name. Version 1.0.0 
 
 To upgrade:
 
-1. Install `postgres-steward-mcp` (see [Install](README.md#install)), and remove the `postgres-dba-mcp` binary or cask you no longer use (`brew uninstall postgres-dba-mcp`).
+1. Install `postgres-steward-mcp` (see [Install](README.md#install)), and remove the `postgres-dba-mcp` binary you no longer use. With Homebrew, `brew install a-lafon/tap/postgres-steward-mcp` replaces the `postgres-dba-mcp` cask: do not run `brew uninstall postgres-dba-mcp` afterwards, since Homebrew now reads that name as the new cask and removes it. `brew upgrade` alone does not move to the new name.
 2. Run `setup` again. It registers the entry `postgres-steward`, and replaces the skills it wrote under the former name, which it still recognizes by their `.postgres-dba-mcp` marker. It does not touch the `postgres-dba` entry: remove it with your client's own command, since both entries expose the same tool names (`claude mcp remove -s user postgres-dba`, `codex mcp remove postgres-dba`, `copilot mcp remove postgres-dba`, `gemini mcp remove -s user postgres-dba`).
 3. In an entry written by hand, replace `postgres-dba-mcp` by `postgres-steward-mcp` in `command` and `args`.
 4. An existing `pgdba_observer` role keeps working. To print its script again, pass `role --name pgdba_observer`. The script now sets `log_statement = 'all'` on the role, so that PostgreSQL logs what it runs; an existing role gets it with `ALTER ROLE pgdba_observer SET log_statement = 'all'`, run as a superuser.
