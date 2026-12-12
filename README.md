@@ -88,7 +88,7 @@ id,txt,empty,num,arr,iv,ts,bin
 -- 2 rows, 2 ms
 ```
 
-Values keep their PostgreSQL text form, `NULL` (`\N`) stays distinct from an empty string, and the footer says how many rows came back and whether anything was cut. The 0.3.0 server returned the same rows as Python `repr`, with no size limit ([MIGRATION.md](MIGRATION.md) has the details).
+Values keep their PostgreSQL text form, `NULL` (`\N`) stays distinct from an empty string, and the footer says how many rows came back and whether anything was cut. crystaldba/postgres-mcp 0.3.0 returns the same rows as Python `repr`, with no size limit ([MIGRATION.md](MIGRATION.md) has the details).
 
 ## Install
 
@@ -147,10 +147,10 @@ Check the install with `postgres-steward-mcp --version`. When the shell does not
 
 ```
 $ npx -y postgres-steward-mcp setup
-Database URI (postgres://user@host:5432/db): postgres://steward_ro@db.example.com:5432/app
+Database URI (postgres://user@host:5432/db): postgres://steward_observer@db.example.com:5432/app
 Password:
-✓ Connected to PostgreSQL 17.6 as steward_ro
-✓ Role steward_ro can only read
+✓ Connected to PostgreSQL 17.6 as steward_observer
+✓ Role steward_observer can only read
 ✓ PostgreSQL will show the server's sessions as postgres-steward-mcp/alice, after the system account; add ?application_name=<name> to the URI to choose the name
 Configure Claude Code and Codex? [Y/n]
 Store the password in ~/.pgpass? [Y/n]
@@ -187,10 +187,10 @@ Where the password is:
 For any other client, `--print` checks the database and stores the password like a normal run, then registers nothing and prints the entry instead, in the `mcpServers` form that most clients read (VS Code names the key `servers`):
 
 ```
-$ npx -y postgres-steward-mcp setup --print postgres://steward_ro@db.example.com:5432/app
+$ npx -y postgres-steward-mcp setup --print postgres://steward_observer@db.example.com:5432/app
 Password:
-✓ Connected to PostgreSQL 17.6 as steward_ro
-✓ Role steward_ro can only read
+✓ Connected to PostgreSQL 17.6 as steward_observer
+✓ Role steward_observer can only read
 ✓ PostgreSQL will show the server's sessions as postgres-steward-mcp/alice, after the system account; add ?application_name=<name> to the URI to choose the name
 Store the password in ~/.pgpass? [Y/n]
 ✓ Password stored in ~/.pgpass (readable by you only)
@@ -204,7 +204,7 @@ Store the password in ~/.pgpass? [Y/n]
         "postgres-steward-mcp@1.0.0"
       ],
       "env": {
-        "DATABASE_URI": "postgres://steward_ro@db.example.com:5432/app"
+        "DATABASE_URI": "postgres://steward_observer@db.example.com:5432/app"
       }
     }
   }
@@ -246,7 +246,7 @@ Gemini CLI 0.71 keeps an environment value only up to its first `=`, so `setup` 
 Without a terminal, `setup` asks nothing: pass the URI as an argument, and the password in it or with `--password-stdin`:
 
 ```sh
-printf '%s' "$PGPASSWORD" | npx -y postgres-steward-mcp setup --yes --password-stdin postgres://steward_ro@db.example.com:5432/app
+printf '%s' "$PGPASSWORD" | npx -y postgres-steward-mcp setup --yes --password-stdin postgres://steward_observer@db.example.com:5432/app
 ```
 
 </details>
@@ -276,13 +276,13 @@ Four agent skills, in [`skills/`](skills), each a `SKILL.md` that the client loa
 Register the server with the database URI in its environment:
 
 ```sh
-claude mcp add pg --env DATABASE_URI=postgres://steward_ro:secret@localhost:5432/app -- postgres-steward-mcp
+claude mcp add pg --env DATABASE_URI=postgres://steward_observer:secret@localhost:5432/app -- postgres-steward-mcp
 ```
 
 Without an install, through npm:
 
 ```sh
-claude mcp add pg --env DATABASE_URI=postgres://steward_ro:secret@localhost:5432/app -- npx -y postgres-steward-mcp
+claude mcp add pg --env DATABASE_URI=postgres://steward_observer:secret@localhost:5432/app -- npx -y postgres-steward-mcp
 ```
 
 Or put it in `.mcp.json`:
@@ -310,7 +310,7 @@ Through Docker, `localhost` inside the container is the container itself, and th
     "pg": {
       "command": "docker",
       "args": ["run", "-i", "--rm", "-e", "DATABASE_URI", "ghcr.io/a-lafon/postgres-steward-mcp:latest"],
-      "env": { "DATABASE_URI": "postgres://steward_ro:secret@host.docker.internal:5432/app" }
+      "env": { "DATABASE_URI": "postgres://steward_observer:secret@host.docker.internal:5432/app" }
     }
   }
 }
@@ -328,7 +328,7 @@ Through Docker, `localhost` inside the container is the container itself, and th
 Register the server with the database URI in its environment:
 
 ```sh
-codex mcp add pg --env DATABASE_URI=postgres://steward_ro:secret@localhost:5432/app -- postgres-steward-mcp
+codex mcp add pg --env DATABASE_URI=postgres://steward_observer:secret@localhost:5432/app -- postgres-steward-mcp
 ```
 
 Or put it in `~/.codex/config.toml`:
@@ -336,7 +336,7 @@ Or put it in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.pg]
 command = "postgres-steward-mcp"
-env = { DATABASE_URI = "postgres://steward_ro:secret@localhost:5432/app" }
+env = { DATABASE_URI = "postgres://steward_observer:secret@localhost:5432/app" }
 ```
 
 Codex stops waiting for a tool after `tool_timeout_sec` (60 s by default). If you raise `--statement-timeout` above that, raise `tool_timeout_sec` in the same entry too.
@@ -389,7 +389,7 @@ You do not have to put the password in the URI or in `.mcp.json`. The driver (pg
 A URI without a password, with the password read from `~/.pgpass` (or the file named by `PGPASSFILE`) or from `PGPASSWORD`:
 
 ```sh
-DATABASE_URI=postgres://steward_ro@db.example.com:5432/app
+DATABASE_URI=postgres://steward_observer@db.example.com:5432/app
 ```
 
 A `~/.pgpass` line has the form `host:port:database:user:password`, and the file must not be readable by others (`chmod 600`). `PGPASSWORD=... postgres-steward-mcp` works the same way.
@@ -405,7 +405,7 @@ DATABASE_URI="service=prod"
 host=db.example.com
 port=5432
 dbname=app
-user=steward_ro
+user=steward_observer
 sslmode=verify-full
 ```
 
@@ -470,7 +470,7 @@ PostgreSQL verifies one thing about a session: the role it logged in with. So th
 **Declared: the application name.** Every session of the server carries the application name `postgres-steward-mcp/<name>`. The name is the system account of whoever runs the server, or the `application_name` of the URI when it has one (`PGAPPNAME` works too):
 
 ```sh
-DATABASE_URI="postgres://steward_ro@db.example.com:5432/app?application_name=alice"
+DATABASE_URI="postgres://steward_observer@db.example.com:5432/app?application_name=alice"
 ```
 
 It keeps letters, digits, `.`, `_` and `-`, any other character becomes `_`, and the whole is cut at 63 bytes. There is nothing to install and `setup` asks nothing: it prints the name. PostgreSQL shows it in `pg_stat_activity`, and so does whatever reads that view: `analyze_locks`, or Performance Insights on Amazon RDS. People who share one role are told apart, and `analyze_locks` lists the open transactions of the server that another person runs.
@@ -685,7 +685,7 @@ What restricted mode does not protect against:
 - **Functions you vouch for.** The gate refuses a `VOLATILE` or `SECURITY DEFINER` function it does not know, but a function you declare `STABLE` is trusted on your word, and one you pass to `--allow-function` is trusted whatever it is, `SECURITY DEFINER` included. Mark `STABLE` only what reads.
 - **Functions reached without being named.** A view's body, a row-level security policy, an operator, a cast, a domain `CHECK` constraint and a parameter default all run functions that the statement never names, so no check sees them, `SECURITY DEFINER` ones included; the same holds for a function that calls another, and for a `STABLE` function that calls a volatile one, since PostgreSQL refuses a direct write there but not an indirect side effect. Each case needs someone to have created that object in the database. PostgreSQL grants `EXECUTE` on a new function to `PUBLIC`, so the role can run these functions until `REVOKE EXECUTE ON FUNCTION … FROM PUBLIC` takes that right away.
 - **Expensive queries.** A heavy but legal `SELECT` runs until `--statement-timeout`.
-- **Unrestricted mode.** `--access-mode=unrestricted` lets `execute_sql` run any single statement with the role's rights and commits it. Truncation bounds what you read, not what runs: a statement that names a function is run to its end, so the database sees all of it and not only the rows you were shown. A statement whose function calls are hidden behind a view, an operator, a cast or a field (`alias.f`) stops at the rows that were fetched. The statement runs inside a transaction, so commands that refuse one (`VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `ALTER SYSTEM`, `CREATE DATABASE`) fail with "cannot run inside a transaction block", as they did in 0.3.0. The server warns on stderr at startup.
+- **Unrestricted mode.** `--access-mode=unrestricted` lets `execute_sql` run any single statement with the role's rights and commits it. Truncation bounds what you read, not what runs: a statement that names a function is run to its end, so the database sees all of it and not only the rows you were shown. A statement whose function calls are hidden behind a view, an operator, a cast or a field (`alias.f`) stops at the rows that were fetched. The statement runs inside a transaction, so commands that refuse one (`VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY`, `ALTER SYSTEM`, `CREATE DATABASE`) fail with "cannot run inside a transaction block", as they did in crystaldba/postgres-mcp 0.3.0. The server warns on stderr at startup.
 - **The HTTP transports have no authentication** (see below).
 
 ## HTTP transport
@@ -693,7 +693,7 @@ What restricted mode does not protect against:
 `--transport=streamable-http` serves MCP on `http://<host>:<port>/mcp`. `--transport=sse` serves the deprecated SSE endpoint on `/sse` for crystaldba clients. By default the server binds `127.0.0.1:8000`.
 
 ```sh
-postgres-steward-mcp --transport=streamable-http --port=8000 postgres://steward_ro@localhost:5432/app
+postgres-steward-mcp --transport=streamable-http --port=8000 postgres://steward_observer@localhost:5432/app
 ```
 
 There is no authentication. The server therefore:
@@ -710,7 +710,7 @@ In Docker, the server must listen on all interfaces of the container, which need
 
 ```sh
 docker run --rm -p 127.0.0.1:8000:8000 \
-  -e DATABASE_URI=postgres://steward_ro:secret@host.docker.internal:5432/app \
+  -e DATABASE_URI=postgres://steward_observer:secret@host.docker.internal:5432/app \
   ghcr.io/a-lafon/postgres-steward-mcp:latest \
   --transport=streamable-http --host=0.0.0.0 --allow-remote --port=8000
 ```
@@ -722,6 +722,10 @@ On Linux, replace `host.docker.internal` by the address of the host on the bridg
 ## Coming from crystaldba/postgres-mcp 0.3.0
 
 The nine tools of [crystaldba/postgres-mcp](https://github.com/crystaldba/postgres-mcp) 0.3.0 keep their names and parameters, and `analyze_locks` is a tenth. Switching is one line of client configuration. [MIGRATION.md](MIGRATION.md) lists every difference you can observe.
+
+## Coming from postgres-dba-mcp 0.4.x
+
+postgres-dba-mcp 0.4.x is Postgres Steward under its former name. The tools, their parameters and the flags keep their names; [MIGRATION.md](MIGRATION.md#coming-from-postgres-dba-mcp-04x) lists what you install, type or match on that changes.
 
 ## Security policy and contributing
 

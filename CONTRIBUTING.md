@@ -13,7 +13,7 @@ Likely declined: changing the parameters of the nine tools, which stay those of 
 
 ## Where the truth is
 
-`README.md` describes what the server does, and `MIGRATION.md` every difference a user of crystaldba/postgres-mcp 0.3.0 can observe. The tests are the executable reference: unit tests next to the code, integration tests against the Docker fixture. A change of behavior updates the tests and these two documents in the same pull request.
+`README.md` describes what the server does, and `MIGRATION.md` every difference a user of crystaldba/postgres-mcp 0.3.0 or of postgres-dba-mcp 0.4.x can observe. The tests are the executable reference: unit tests next to the code, integration tests against the Docker fixture. A change of behavior updates the tests and these two documents in the same pull request.
 
 ## Commands
 
