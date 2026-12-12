@@ -17,7 +17,17 @@
     "claude",
     "claude-code",
     "ai-agents",
-    "llm"
+    "llm",
+    "database",
+    "postgres-mcp",
+    "mcp-postgres",
+    "pg-stat-statements",
+    "hypopg",
+    "index-advisor",
+    "slow-query",
+    "performance",
+    "locks",
+    "codex"
   ],
   "homepage": "https://github.com/a-lafon/postgres-steward-mcp#readme",
   "bugs": {
